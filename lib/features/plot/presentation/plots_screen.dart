@@ -305,8 +305,11 @@ class PlotsScreen extends ConsumerWidget {
                         [
                           if (plot.soilType != null)
                             loc.tr('soil_${plot.soilType}'),
-                          if (plot.irrigationSource != null)
-                            loc.tr('irr_${plot.irrigationSource}'),
+                          if (plot.irrigationSource != null && plot.irrigationSource!.isNotEmpty)
+                            plot.irrigationSource!
+                                .split(',')
+                                .map((s) => loc.tr('irr_${s.trim()}'))
+                                .join(', '),
                         ].join(' · '),
                         style: TextStyle(
                           fontSize: 12,
@@ -325,7 +328,7 @@ class PlotsScreen extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        '${plot.enteredArea ?? 0} $unit (${(plot.areaSqm ?? 0).toStringAsFixed(0)} m²)',
+                        '${plot.enteredArea ?? 0} $unit (${(plot.areaSqm ?? 0).toStringAsFixed(0)} m² · ${((plot.areaSqm ?? 0) * 10.76391).toStringAsFixed(0)} sq ft)',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,

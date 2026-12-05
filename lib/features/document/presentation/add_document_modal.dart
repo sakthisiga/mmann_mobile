@@ -14,10 +14,15 @@ import '../state/document_notifier.dart';
 
 class AddDocumentModal extends ConsumerStatefulWidget {
   final FarmDocumentModel? docToEdit;
+  final String? defaultCategory;
 
-  const AddDocumentModal({super.key, this.docToEdit});
+  const AddDocumentModal({super.key, this.docToEdit, this.defaultCategory});
 
-  static Future<void> show(BuildContext context, {FarmDocumentModel? docToEdit}) {
+  static Future<void> show(
+    BuildContext context, {
+    FarmDocumentModel? docToEdit,
+    String? defaultCategory,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return showModalBottomSheet(
       context: context,
@@ -26,7 +31,10 @@ class AddDocumentModal extends ConsumerStatefulWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (_) => AddDocumentModal(docToEdit: docToEdit),
+      builder: (_) => AddDocumentModal(
+        docToEdit: docToEdit,
+        defaultCategory: defaultCategory,
+      ),
     );
   }
 
@@ -83,6 +91,9 @@ class _AddDocumentModalState extends ConsumerState<AddDocumentModal> {
       _mimeType = edit.mimeType;
       _fileSizeBytes = edit.fileSizeBytes;
       _fileDataUrl = edit.fileDataUrl;
+    } else if (widget.defaultCategory != null &&
+        _categories.contains(widget.defaultCategory)) {
+      _selectedCategory = widget.defaultCategory!;
     }
   }
 

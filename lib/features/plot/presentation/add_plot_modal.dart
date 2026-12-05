@@ -42,7 +42,7 @@ class _AddPlotModalState extends ConsumerState<AddPlotModal> {
 
   String _selectedUnit = 'cent';
   String _selectedSoil = 'red_loam';
-  String _selectedIrrigation = 'borewell';
+  List<String> _selectedIrrigations = ['borewell'];
   String _selectedTenure = 'owned';
 
   static const _units = [
@@ -102,7 +102,9 @@ class _AddPlotModalState extends ConsumerState<AddPlotModal> {
     if (edit != null) {
       _selectedUnit = edit.enteredUnit ?? 'cent';
       _selectedSoil = edit.soilType ?? 'red_loam';
-      _selectedIrrigation = edit.irrigationSource ?? 'borewell';
+      _selectedIrrigations = (edit.irrigationSource != null && edit.irrigationSource!.isNotEmpty)
+          ? edit.irrigationSource!.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList()
+          : ['borewell'];
       _selectedTenure = edit.tenure.tenureType;
     }
   }
@@ -142,7 +144,7 @@ class _AddPlotModalState extends ConsumerState<AddPlotModal> {
         enteredArea: area,
         enteredUnit: _selectedUnit,
         soilType: _selectedSoil,
-        irrigationSource: _selectedIrrigation,
+        irrigationSource: _selectedIrrigations.join(','),
         tenureType: _selectedTenure,
         lessorName: _lessorNameController.text.trim(),
         annualRentInr: rent,
@@ -158,7 +160,7 @@ class _AddPlotModalState extends ConsumerState<AddPlotModal> {
         enteredArea: area,
         enteredUnit: _selectedUnit,
         soilType: _selectedSoil,
-        irrigationSource: _selectedIrrigation,
+        irrigationSource: _selectedIrrigations.join(','),
         tenureType: _selectedTenure,
         lessorName: _lessorNameController.text.trim(),
         annualRentInr: rent,
@@ -315,31 +317,42 @@ class _AddPlotModalState extends ConsumerState<AddPlotModal> {
                       },
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _selectedIrrigation,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: loc.tr('irrigation_source'),
-                      ),
-                      items: _irrigations
-                          .map(
-                            (irr) => DropdownMenuItem(
-                              value: irr,
-                              child: Text(
-                                loc.tr('irr_$irr'),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setState(() => _selectedIrrigation = v);
-                      },
-                    ),
-                  ),
                 ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                loc.tr('irrigation_source'),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: _irrigations.map((irr) {
+                  final selected = _selectedIrrigations.contains(irr);
+                  return FilterChip(
+                    label: Text(
+                      loc.tr('irr_$irr'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                      ),
+                    ),
+                    selected: selected,
+                    onSelected: (isSelected) {
+                      setState(() {
+                        if (isSelected) {
+                          _selectedIrrigations = [..._selectedIrrigations, irr];
+                        } else if (_selectedIrrigations.length > 1) {
+                          _selectedIrrigations = _selectedIrrigations.where((s) => s != irr).toList();
+                        }
+                      });
+                    },
+                  );
+                }).toList(),
               ),
               const SizedBox(height: 14),
               Text(

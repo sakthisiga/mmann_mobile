@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/localization/locale_provider.dart';
 import '../../../core/theme/app_colors.dart';
@@ -86,7 +87,11 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
         actions: [
           if (activeFarm != null)
             IconButton(
-              onPressed: () => AddDocumentModal.show(context),
+              onPressed: () => AddDocumentModal.show(
+                context,
+                defaultCategory:
+                    _selectedCategory != 'all' ? _selectedCategory : null,
+              ),
               icon: const Icon(Icons.note_add_rounded),
               tooltip: loc.tr('add_document'),
             ),
@@ -94,7 +99,11 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
       ),
       floatingActionButton: activeFarm != null
           ? FloatingActionButton.extended(
-              onPressed: () => AddDocumentModal.show(context),
+              onPressed: () => AddDocumentModal.show(
+                context,
+                defaultCategory:
+                    _selectedCategory != 'all' ? _selectedCategory : null,
+              ),
               backgroundColor:
                   isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
               foregroundColor: Colors.white,
@@ -666,8 +675,56 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
           ),
         ),
       );
+    } else if (doc.fileDataUrl!.startsWith('data:application/pdf') ||
+        (doc.fileName?.toLowerCase().endsWith('.pdf') ?? false)) {
+      final pdfBytes = base64Decode(doc.fileDataUrl!.split(',').last);
+      showDialog(
+        context: context,
+        builder: (ctx) => Dialog(
+          backgroundColor: Theme.of(ctx).scaffoldBackgroundColor,
+          insetPadding: const EdgeInsets.all(14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            children: [
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.picture_as_pdf_rounded,
+                        color: Color(0xFFE11D48)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        doc.title,
+                        style: const TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w800),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                      bottom: Radius.circular(20)),
+                  child: SfPdfViewer.memory(pdfBytes),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
     } else {
-      // PDF or other document
+      // Other document
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
