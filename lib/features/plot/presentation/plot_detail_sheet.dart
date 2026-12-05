@@ -1,7 +1,6 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/network/dio_client.dart';
 import '../../document/data/document_model.dart';
 import '../../document/presentation/add_document_modal.dart';
 import '../../document/state/document_notifier.dart';
@@ -53,36 +52,26 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
     super.dispose();
   }
 
-  String get _storageKey => 'mmann_plot_logs_${widget.plot.id}';
-
   Future<void> _loadLocalLogs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_storageKey);
-    if (raw != null && mounted) {
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      setState(() {
-        _irrigationLogs =
-            List<Map<String, dynamic>>.from(decoded['irrigation'] ?? []);
-        _harvestLogs =
-            List<Map<String, dynamic>>.from(decoded['harvest'] ?? []);
-        _expenses = List<Map<String, dynamic>>.from(decoded['expenses'] ?? []);
-        _incomes = List<Map<String, dynamic>>.from(decoded['incomes'] ?? []);
-      });
-    }
+    try {
+      final res = await ref
+          .read(dioProvider)
+          .get('/v1/plots/${widget.plot.id}/activities');
+      if (mounted && res.data is Map) {
+        final data = Map<String, dynamic>.from(res.data);
+        setState(() {
+          _irrigationLogs =
+              List<Map<String, dynamic>>.from(data['irrigation'] ?? []);
+          _harvestLogs =
+              List<Map<String, dynamic>>.from(data['harvest'] ?? []);
+          _expenses = List<Map<String, dynamic>>.from(data['expenses'] ?? []);
+          _incomes = List<Map<String, dynamic>>.from(data['incomes'] ?? []);
+        });
+      }
+    } catch (_) {}
   }
 
-  Future<void> _saveLocalLogs() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _storageKey,
-      jsonEncode({
-        'irrigation': _irrigationLogs,
-        'harvest': _harvestLogs,
-        'expenses': _expenses,
-        'incomes': _incomes,
-      }),
-    );
-  }
+  Future<void> _saveLocalLogs() async {}
 
   @override
   Widget build(BuildContext context) {

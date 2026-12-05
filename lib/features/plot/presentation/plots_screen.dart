@@ -331,7 +331,7 @@ class PlotsScreen extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        '${plot.enteredArea ?? 0} $unit (${(plot.areaSqm ?? 0).toStringAsFixed(0)} m² · ${((plot.areaSqm ?? 0) * 10.76391).toStringAsFixed(0)} sq ft)',
+                        '${plot.enteredArea ?? 0} $unit (${((plot.areaSqm ?? 0) / 40.4686).toStringAsFixed(2)} ${loc.translateUnit('cent')} · ${((plot.areaSqm ?? 0) * 10.76391).toStringAsFixed(0)} sq ft)',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,

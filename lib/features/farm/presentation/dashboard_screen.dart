@@ -5,6 +5,7 @@ import '../../../core/localization/locale_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../auth/presentation/edit_profile_sheet.dart';
+import '../../settings/presentation/settings_screen.dart';
 import '../../auth/presentation/phone_login_screen.dart';
 import '../../auth/state/auth_notifier.dart';
 import '../../document/presentation/add_document_modal.dart';
@@ -1347,6 +1348,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       onTap: () {
                         Navigator.pop(bottomCtx);
                         EditProfileSheet.show(context);
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.tune_rounded),
+                      title: Text(loc.tr('settings')),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        Navigator.pop(bottomCtx);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const SettingsScreen(),
+                          ),
+                        );
                       },
                     ),
                     const SizedBox(height: 10),
