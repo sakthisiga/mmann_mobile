@@ -7,6 +7,7 @@ import '../../farm/state/farm_notifier.dart';
 import '../data/plot_model.dart';
 import '../state/plot_notifier.dart';
 import 'add_plot_modal.dart';
+import 'plot_detail_sheet.dart';
 
 class PlotsScreen extends ConsumerWidget {
   const PlotsScreen({super.key});
@@ -192,8 +193,10 @@ class PlotsScreen extends ConsumerWidget {
     ];
     final accentColor = palette[index % palette.length];
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
+    return GestureDetector(
+      onTap: () => PlotDetailSheet.show(context, plot),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 14),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -342,6 +345,7 @@ class PlotsScreen extends ConsumerWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }

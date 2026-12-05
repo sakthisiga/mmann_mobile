@@ -113,7 +113,7 @@ class _AddDocumentModalState extends ConsumerState<AddDocumentModal> {
       context: context,
       initialDate: now,
       firstDate: DateTime(1970),
-      lastDate: DateTime(2060),
+      lastDate: now,
     );
     if (picked != null) {
       final formatted =
