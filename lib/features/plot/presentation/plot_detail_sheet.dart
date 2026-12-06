@@ -42,7 +42,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 6, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     _loadLocalLogs();
   }
 
@@ -75,10 +75,6 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
 
   @override
   Widget build(BuildContext context) {
-    final docState = ref.watch(documentNotifierProvider);
-    final plotDocs = docState.documentsList
-        .where((d) => d.plotId == widget.plot.id)
-        .toList();
 
     return Column(
       children: [
@@ -118,7 +114,6 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
           isScrollable: true,
           tabs: [
             const Tab(text: 'Summary'),
-            Tab(text: 'Document Vault (${plotDocs.length})'),
             Tab(text: 'Irrigation (${_irrigationLogs.length})'),
             Tab(text: 'Harvest (${_harvestLogs.length})'),
             Tab(text: 'Expenses (${_expenses.length})'),
@@ -130,7 +125,6 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             controller: _tabController,
             children: [
               _buildSummaryTab(),
-              _buildDocumentsTab(plotDocs),
               _buildIrrigationTab(),
               _buildHarvestTab(),
               _buildExpensesTab(),

@@ -107,13 +107,13 @@ class _AddDocumentModalState extends ConsumerState<AddDocumentModal> {
     super.dispose();
   }
 
-  Future<void> _pickDate(TextEditingController controller) async {
+  Future<void> _pickDate(TextEditingController controller, {bool allowFuture = false}) async {
     final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
       initialDate: now,
       firstDate: DateTime(1970),
-      lastDate: now,
+      lastDate: allowFuture ? DateTime(2100) : now,
     );
     if (picked != null) {
       final formatted =
@@ -502,7 +502,7 @@ class _AddDocumentModalState extends ConsumerState<AddDocumentModal> {
                     child: TextFormField(
                       controller: _expiryDateController,
                       readOnly: true,
-                      onTap: () => _pickDate(_expiryDateController),
+                      onTap: () => _pickDate(_expiryDateController, allowFuture: true),
                       decoration: InputDecoration(
                         labelText: loc.tr('expiry_date'),
                         suffixIcon: const Icon(Icons.event_repeat_rounded, size: 16),
