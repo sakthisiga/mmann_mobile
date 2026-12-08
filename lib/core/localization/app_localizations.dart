@@ -29,6 +29,7 @@ class AppLocalizations {
   static const Map<String, Map<String, String>> _localizedValues = {
     'en': {
       'app_name': 'Maruthamann',
+      'farm_map': 'Farm Map',
       'tagline': 'Smart Farm Records for South Indian Farmers',
       'select_language': 'Select Language',
       'select_language_subtitle': 'Choose your preferred regional language to continue',
@@ -297,6 +298,7 @@ class AppLocalizations {
     },
     'ta': {
       'app_name': 'மருதமண்',
+      'farm_map': 'பண்ணை வரைபடம்',
       'tagline': 'தென்னிந்திய விவசாயிகளுக்கான பண்ணை மேலாண்மை',
       'select_language': 'மொழியைத் தேர்ந்தெடுக்கவும்',
       'select_language_subtitle': 'தொடர உங்கள் விருப்பமான பிராந்திய மொழியைத் தேர்வுசெய்யவும்',
@@ -565,6 +567,7 @@ class AppLocalizations {
     },
     'te': {
       'app_name': 'మరుతమణ్',
+      'farm_map': 'పొలం మ్యాప్',
       'tagline': 'దక్షిణ భారత రైతులకు స్మార్ట్ వ్యవసాయ రికార్డులు',
       'select_language': 'భాషను ఎంచుకోండి',
       'select_language_subtitle': 'కొనసాగడానికి మీ ప్రాధాన్య ప్రాంతీయ భాషను ఎంచుకోండి',
@@ -833,6 +836,7 @@ class AppLocalizations {
     },
     'kn': {
       'app_name': 'ಮರುತಮಣ್',
+      'farm_map': 'ಫಾರ್ಮ್ ನಕ್ಷೆ',
       'tagline': 'ದಕ್ಷಿಣ ಭಾರತೀಯ ರೈತರಿಗೆ ಸ್ಮಾರ್ಟ್ ಕೃಷಿ ದಾಖಲೆಗಳು',
       'select_language': 'ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ',
       'select_language_subtitle': 'ಮುಂದುವರಿಯಲು ನಿಮ್ಮ ಪ್ರಾದೇಶಿಕ ಭಾಷೆಯನ್ನು ಆರಿಸಿ',
@@ -1101,6 +1105,7 @@ class AppLocalizations {
     },
     'ml': {
       'app_name': 'മരുതമൺ',
+      'farm_map': 'ഫാം മാപ്പ്',
       'tagline': 'ദക്ഷിണേന്ത്യൻ കർഷകർക്കായി സ്മാർട്ട് കൃഷി വിവരങ്ങൾ',
       'select_language': 'ഭാഷ തിരഞ്ഞെടുക്കുക',
       'select_language_subtitle': 'തുടരുന്നതിന് നിങ്ങളുടെ പ്രാദേശിക ഭാഷ തിരഞ്ഞെടുക്കുക',
