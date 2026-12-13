@@ -17,6 +17,7 @@ import '../../plot/state/plot_notifier.dart';
 import '../state/farm_notifier.dart';
 import 'add_farm_modal.dart';
 import 'farm_map_screen.dart';
+import '../../plot/presentation/crop_cycles_screen.dart';
 import 'farm_switcher_widget.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -290,6 +291,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             value: '🗺️',
                             label: loc.tr('farm_map'),
                             accentColor: const Color(0xFF0EA5E9),
+                            isDark: isDark,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      // Crops & Cycles
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const CropCyclesScreen(),
+                            ),
+                          ),
+                          borderRadius: BorderRadius.circular(20),
+                          child: _buildMetricCard(
+                            context,
+                            value: '🌱',
+                            label: 'Cycles',
+                            accentColor: const Color(0xFF16A34A),
                             isDark: isDark,
                           ),
                         ),

@@ -504,12 +504,6 @@ class _FarmMapScreenState extends ConsumerState<FarmMapScreen> {
           if (item.itemType == 'plot' && pts.length >= 3 && _pointInPolygon(point, pts)) {
             return item;
           }
-        } else if (item.itemType == 'label') {
-          final center = Offset(
-            (decoded['x'] as num?)?.toDouble() ?? 0,
-            (decoded['y'] as num?)?.toDouble() ?? 0,
-          );
-          _drawLabel(canvas, center, item.label);
         } else {
           final center = Offset(
             (decoded['x'] as num?)?.toDouble() ?? 0,
@@ -758,12 +752,6 @@ class _FarmMapPainter extends CustomPainter {
             );
             _drawLabel(canvas, pts[pts.length ~/ 2], item.label);
           }
-        } else if (item.itemType == 'label') {
-          final center = Offset(
-            (decoded['x'] as num?)?.toDouble() ?? 0,
-            (decoded['y'] as num?)?.toDouble() ?? 0,
-          );
-          _drawLabel(canvas, center, item.label);
         } else {
           final center = Offset(
             (decoded['x'] as num?)?.toDouble() ?? 0,
