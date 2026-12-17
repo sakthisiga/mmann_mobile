@@ -27,6 +27,7 @@ class _FarmerRegistrationScreenState
   final _formKey = GlobalKey<FormState>();
 
   final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
   final TextEditingController _ageController = TextEditingController();
   late final TextEditingController _phoneController;
   final TextEditingController _villageController = TextEditingController();
@@ -53,6 +54,7 @@ class _FarmerRegistrationScreenState
     _debounceTimer?.cancel();
     _phoneController.removeListener(_onPhoneChanged);
     _nameController.dispose();
+    _emailController.dispose();
     _ageController.dispose();
     _phoneController.dispose();
     _villageController.dispose();
@@ -153,6 +155,7 @@ class _FarmerRegistrationScreenState
           locale.languageCode,
           registration: draft,
           isRegistration: !_isQuickLoginMode,
+          email: _emailController.text.trim(),
         );
 
     if (success && mounted) {
@@ -420,6 +423,26 @@ class _FarmerRegistrationScreenState
                     validator: (val) {
                       if (val == null || val.trim().length < 2) {
                         return loc.tr('valid_name_error');
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 18),
+
+                  // Email (for OTP delivery)
+                  _buildLabel('Email (for OTP)', isRequired: true),
+                  const SizedBox(height: 6),
+                  TextFormField(
+                    controller: _emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      hintText: 'farmer@example.com',
+                      prefixIcon: Icon(Icons.email_outlined),
+                    ),
+                    validator: (val) {
+                      final v = val?.trim() ?? '';
+                      if (v.isEmpty || !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v)) {
+                        return 'Enter a valid email address';
                       }
                       return null;
                     },

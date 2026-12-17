@@ -78,6 +78,7 @@ class AuthApiService {
     required String mobile,
     required String language,
     bool? isRegistration,
+    String? email,
   }) async {
     // Map simple locale codes ('ta', 'te') to backend expected language code ('ta-IN')
     final langCode = language.contains('-') ? language : '$language-IN';
@@ -88,6 +89,9 @@ class AuthApiService {
     };
     if (isRegistration != null) {
       data['isRegistration'] = isRegistration;
+    }
+    if (email != null && email.trim().isNotEmpty) {
+      data['email'] = email.trim();
     }
 
     final response = await _dio.post(

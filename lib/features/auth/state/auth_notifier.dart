@@ -123,6 +123,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     String language, {
     RegistrationDraft? registration,
     bool? isRegistration,
+    String? email,
   }) async {
     final effectiveIsReg = isRegistration ?? (registration != null && registration.fullName.isNotEmpty);
     state = state.copyWith(
@@ -135,6 +136,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         mobile: mobile,
         language: language,
         isRegistration: effectiveIsReg,
+        email: email,
       );
       if (success) {
         state = state.copyWith(
