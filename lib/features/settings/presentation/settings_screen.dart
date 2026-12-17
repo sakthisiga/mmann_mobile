@@ -26,7 +26,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       'label': 'Irrigation Log',
       'fields': [
         {'key': 'source', 'label': 'Source'},
-        {'key': 'duration', 'label': 'Duration'},
       ],
     },
     {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/localization/app_localizations.dart';
 import '../../document/data/document_model.dart';
 import '../../document/presentation/add_document_modal.dart';
 import '../../document/state/document_notifier.dart';
@@ -381,47 +382,88 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
 
   Future<void> _showIrrigationDialog(
       Map<String, dynamic>? existing, int? idx) async {
+    final loc = AppLocalizations.of(context);
     final sourceCtrl = TextEditingController(text: existing?['source'] ?? '');
-    final durCtrl = TextEditingController(text: existing?['duration'] ?? '');
     final notesCtrl = TextEditingController(text: existing?['notes'] ?? '');
     final date = existing?['date'] ?? DateTime.now().toIso8601String().substring(0, 10);
 
+    final rawDur = (existing?['duration'] ?? '').toString().toLowerCase();
+    final hrMatch = RegExp(r'(\d+(?:\.\d+)?)\s*h').firstMatch(rawDur);
+    final minMatch = RegExp(r'(\d+(?:\.\d+)?)\s*m').firstMatch(rawDur);
+    int selectedHours = hrMatch != null ? (double.tryParse(hrMatch.group(1)!)?.floor() ?? 0) : 0;
+    int selectedMinutes = minMatch != null ? ((double.tryParse(minMatch.group(1)!)?.round() ?? 0) ~/ 5) * 5 : 0;
+    if (selectedHours > 12) selectedHours = 12;
+    if (selectedMinutes > 55) selectedMinutes = 55;
+
     await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'Add Irrigation Log' : 'Edit Irrigation Log'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: sourceCtrl, decoration: const InputDecoration(labelText: 'Source (e.g. Borewell, Drip)')),
-            TextField(controller: durCtrl, decoration: const InputDecoration(labelText: 'Duration (e.g. 2 hrs)')),
-            TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Add Irrigation Log' : 'Edit Irrigation Log'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: sourceCtrl, decoration: const InputDecoration(labelText: 'Source (e.g. Borewell, Drip)')),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      value: selectedHours,
+                      decoration: const InputDecoration(labelText: 'Hours'),
+                      items: List.generate(
+                        13,
+                        (h) => DropdownMenuItem(value: h, child: Text('$h ${loc.tr(h == 1 ? 'hr' : 'hrs')}')),
+                      ),
+                      onChanged: (v) => setDialogState(() => selectedHours = v ?? 0),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      value: selectedMinutes,
+                      decoration: const InputDecoration(labelText: 'Minutes'),
+                      items: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]
+                          .map((m) => DropdownMenuItem(value: m, child: Text('$m ${loc.tr(m == 1 ? 'min' : 'mins')}')))
+                          .toList(),
+                      onChanged: (v) => setDialogState(() => selectedMinutes = v ?? 0),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () {
+                if (sourceCtrl.text.trim().isEmpty) return;
+                if (selectedHours == 0 && selectedMinutes == 0) return;
+                final parts = <String>[];
+                if (selectedHours > 0) parts.add('$selectedHours ${selectedHours == 1 ? 'hr' : 'hrs'}');
+                if (selectedMinutes > 0) parts.add('$selectedMinutes ${selectedMinutes == 1 ? 'min' : 'mins'}');
+                final entry = {
+                  'date': date,
+                  'source': sourceCtrl.text.trim(),
+                  'duration': parts.join(' '),
+                  'notes': notesCtrl.text.trim(),
+                };
+                setState(() {
+                  if (idx != null) {
+                    _irrigationLogs[idx] = entry;
+                  } else {
+                    _irrigationLogs.insert(0, entry);
+                  }
+                });
+                _saveLocalLogs();
+                Navigator.pop(ctx);
+              },
+              child: const Text('Save'),
+            ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () {
-              if (sourceCtrl.text.trim().isEmpty) return;
-              final entry = {
-                'date': date,
-                'source': sourceCtrl.text.trim(),
-                'duration': durCtrl.text.trim(),
-                'notes': notesCtrl.text.trim(),
-              };
-              setState(() {
-                if (idx != null) {
-                  _irrigationLogs[idx] = entry;
-                } else {
-                  _irrigationLogs.insert(0, entry);
-                }
-              });
-              _saveLocalLogs();
-              Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
   }
