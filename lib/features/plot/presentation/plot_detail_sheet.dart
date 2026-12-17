@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/constants/farm_activities.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../document/data/document_model.dart';
@@ -39,12 +42,72 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
   List<Map<String, dynamic>> _harvestLogs = [];
   List<Map<String, dynamic>> _expenses = [];
   List<Map<String, dynamic>> _incomes = [];
+  List<Map<String, dynamic>> _autocompleteSettings = [];
+  DateTime _calendarMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
+  String? _selectedCalendarDate;
+  String _calendarFilter = 'all';
+
+  static const Map<String, Color> _defaultCalendarColors = {
+    'irrigation': Color(0xFF06B6D4),
+    'harvest': Color(0xFF6366F1),
+    'expenses': Color(0xFFF59E0B),
+    'income': Color(0xFF10B981),
+  };
+
+  Map<String, Color> _calendarColors = Map<String, Color>.from(_defaultCalendarColors);
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 6, vsync: this);
     _loadLocalLogs();
+    _loadAutocompleteSettings();
+    _loadCalendarColors();
+  }
+
+  Future<void> _loadCalendarColors() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('mmann_calendar_colors');
+      if (raw != null && mounted) {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        setState(() {
+          for (final entry in decoded.entries) {
+            if (_calendarColors.containsKey(entry.key) && entry.value is int) {
+              _calendarColors[entry.key] = Color(entry.value as int);
+            }
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _setCalendarColor(String type, Color color) async {
+    setState(() => _calendarColors[type] = color);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final map = _calendarColors.map((k, v) => MapEntry(k, v.toARGB32()));
+      await prefs.setString('mmann_calendar_colors', jsonEncode(map));
+    } catch (_) {}
+  }
+
+  Future<void> _resetCalendarColors() async {
+    setState(() => _calendarColors = Map<String, Color>.from(_defaultCalendarColors));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('mmann_calendar_colors');
+    } catch (_) {}
+  }
+
+  Future<void> _loadAutocompleteSettings() async {
+    try {
+      final res = await ref.read(dioProvider).get('/v1/settings/autocomplete');
+      if (mounted && res.data is List) {
+        setState(() {
+          _autocompleteSettings = List<Map<String, dynamic>>.from(res.data);
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -115,10 +178,11 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
           isScrollable: true,
           tabs: [
             const Tab(text: 'Summary'),
-            Tab(text: 'Irrigation (${_irrigationLogs.length})'),
+            Tab(text: 'Activity (${_irrigationLogs.length})'),
             Tab(text: 'Harvest (${_harvestLogs.length})'),
             Tab(text: 'Expenses (${_expenses.length})'),
             Tab(text: 'Income (${_incomes.length})'),
+            const Tab(text: 'Calendar'),
           ],
         ),
         Expanded(
@@ -130,6 +194,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
               _buildHarvestTab(),
               _buildExpensesTab(),
               _buildIncomeTab(),
+              _buildCalendarTab(),
             ],
           ),
         ),
@@ -176,6 +241,369 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             ),
           ),
         ),
+        const SizedBox(height: 12),
+        Builder(builder: (_) {
+          final Map<String, double> byTypeHours = {};
+          final Map<String, int> byTypeCount = {};
+          for (final log in _irrigationLogs) {
+            final type = (log['activityType'] ?? 'Watering').toString();
+            final raw = (log['duration'] ?? '').toString().toLowerCase();
+            final hrMatch = RegExp(r'(\d+(?:\.\d+)?)\s*h').firstMatch(raw);
+            final minMatch = RegExp(r'(\d+(?:\.\d+)?)\s*m').firstMatch(raw);
+            double hrs = 0;
+            if (hrMatch != null || minMatch != null) {
+              hrs = (hrMatch != null ? double.tryParse(hrMatch.group(1)!) ?? 0 : 0) +
+                  (minMatch != null ? (double.tryParse(minMatch.group(1)!) ?? 0) / 60 : 0);
+            } else {
+              hrs = double.tryParse(raw) ?? 0;
+            }
+            byTypeHours[type] = (byTypeHours[type] ?? 0) + hrs;
+            byTypeCount[type] = (byTypeCount[type] ?? 0) + 1;
+          }
+          final totalHrs = byTypeHours.values.fold<double>(0, (s, v) => s + v);
+          const palette = [
+            Color(0xFF7366FF),
+            Color(0xFF51BB25),
+            Color(0xFFF8A623),
+            Color(0xFFEC4899),
+            Color(0xFF0EA5E9),
+          ];
+          return Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Activity Log by Type', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 10),
+                  if (byTypeHours.isEmpty)
+                    const Text('No activities recorded yet.', style: TextStyle(color: Colors.grey))
+                  else
+                    ...byTypeHours.entries.toList().asMap().entries.map((entry) {
+                      final idx = entry.key;
+                      final type = entry.value.key;
+                      final hrs = entry.value.value;
+                      final count = byTypeCount[type] ?? 0;
+                      final pct = totalHrs > 0 ? (hrs / totalHrs) : 0.0;
+                      final color = palette[idx % palette.length];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(type, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                Text(
+                                  '${hrs.toStringAsFixed(1)} hrs ($count) / ${(pct * 100).round()}%',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            LinearProgressIndicator(value: pct, color: color, minHeight: 8),
+                          ],
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  Future<void> _pickCalendarColor(String type, String label) async {
+    const palette = [
+      Color(0xFF06B6D4),
+      Color(0xFF6366F1),
+      Color(0xFFF59E0B),
+      Color(0xFF10B981),
+      Color(0xFFEF4444),
+      Color(0xFFEC4899),
+      Color(0xFF8B5CF6),
+      Color(0xFF3B82F6),
+      Color(0xFF14B8A6),
+      Color(0xFF84CC16),
+      Color(0xFFF97316),
+      Color(0xFF64748B),
+    ];
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Color for $label'),
+        content: Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: palette.map((c) {
+            final selected = _calendarColors[type]?.toARGB32() == c.toARGB32();
+            return InkWell(
+              onTap: () {
+                _setCalendarColor(type, c);
+                Navigator.pop(ctx);
+              },
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: c,
+                  shape: BoxShape.circle,
+                  border: selected
+                      ? Border.all(color: Colors.black, width: 3)
+                      : null,
+                ),
+                child: selected
+                    ? const Icon(Icons.check, color: Colors.white, size: 18)
+                    : null,
+              ),
+            );
+          }).toList(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Map<String, dynamic>> _calendarEvents() {
+    final events = <Map<String, dynamic>>[];
+    for (final log in _irrigationLogs) {
+      final raw = (log['date'] ?? '').toString();
+      final date = raw.substring(0, raw.length.clamp(0, 10));
+      if (date.isNotEmpty) {
+        events.add({
+          'date': date,
+          'type': 'irrigation',
+          'title': '${log['source'] ?? log['activityType'] ?? 'Activity'} · ${log['duration'] ?? ''}',
+          'subtitle': (log['notes'] ?? '').toString(),
+        });
+      }
+    }
+    for (final r in _harvestLogs) {
+      final raw = (r['harvestDate'] ?? r['date'] ?? '').toString();
+      final date = raw.substring(0, raw.length.clamp(0, 10));
+      if (date.isNotEmpty) {
+        events.add({
+          'date': date,
+          'type': 'harvest',
+          'title': '${r['quantity'] ?? ''} ${r['unit'] ?? ''} · ₹${r['saleAmount'] ?? r['estimatedValue'] ?? 0}',
+          'subtitle': (r['cropName'] ?? '').toString(),
+        });
+      }
+    }
+    for (final e in _expenses) {
+      final raw = (e['date'] ?? '').toString();
+      final date = raw.substring(0, raw.length.clamp(0, 10));
+      if (date.isNotEmpty) {
+        events.add({
+          'date': date,
+          'type': 'expenses',
+          'title': '${e['category'] ?? 'Expense'} · ₹${e['amount'] ?? 0}',
+          'subtitle': (e['boughtFrom'] ?? e['notes'] ?? '').toString(),
+        });
+      }
+    }
+    for (final inc in _incomes) {
+      final raw = (inc['date'] ?? '').toString();
+      final date = raw.substring(0, raw.length.clamp(0, 10));
+      if (date.isNotEmpty) {
+        events.add({
+          'date': date,
+          'type': 'income',
+          'title': '₹${inc['amount'] ?? 0}',
+          'subtitle': (inc['receivedFrom'] ?? inc['source'] ?? '').toString(),
+        });
+      }
+    }
+    return events;
+  }
+
+  Widget _buildCalendarTab() {
+    const legends = [
+      {'id': 'irrigation', 'label': 'Activity Log'},
+      {'id': 'harvest', 'label': 'Harvest'},
+      {'id': 'expenses', 'label': 'Expenses'},
+      {'id': 'income', 'label': 'Income'},
+    ];
+    final hasCustom = _defaultCalendarColors.entries
+        .any((e) => _calendarColors[e.key]?.toARGB32() != e.value.toARGB32());
+    final allEvents = _calendarEvents()
+        .where((e) => _calendarFilter == 'all' || e['type'] == _calendarFilter)
+        .toList();
+
+    final firstDay = DateTime(_calendarMonth.year, _calendarMonth.month, 1);
+    final startOffset = firstDay.weekday % 7;
+    final gridStart = DateTime(_calendarMonth.year, _calendarMonth.month, 1 - startOffset);
+    final monthNames = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    final monthLabel = '${monthNames[_calendarMonth.month - 1]} ${_calendarMonth.year}';
+    final selectedEvents = _selectedCalendarDate == null
+        ? <Map<String, dynamic>>[]
+        : allEvents.where((e) => e['date'] == _selectedCalendarDate).toList();
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: () => setState(() {
+                    _calendarMonth = DateTime(_calendarMonth.year, _calendarMonth.month - 1, 1);
+                  }),
+                ),
+                Text(monthLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                IconButton(
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: () => setState(() {
+                    _calendarMonth = DateTime(_calendarMonth.year, _calendarMonth.month + 1, 1);
+                  }),
+                ),
+              ],
+            ),
+            TextButton(
+              onPressed: () {
+                final now = DateTime.now();
+                setState(() {
+                  _calendarMonth = DateTime(now.year, now.month, 1);
+                  _selectedCalendarDate = now.toIso8601String().substring(0, 10);
+                });
+              },
+              child: const Text('Today'),
+            ),
+          ],
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  label: const Text('All'),
+                  selected: _calendarFilter == 'all',
+                  onSelected: (_) => setState(() => _calendarFilter = 'all'),
+                ),
+              ),
+              for (final leg in legends)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    avatar: GestureDetector(
+                      onTap: () => _pickCalendarColor(leg['id']!, leg['label']!),
+                      child: Container(
+                        width: 14,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: _calendarColors[leg['id']] ?? Colors.grey,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.black26),
+                        ),
+                      ),
+                    ),
+                    label: Text(leg['label']!),
+                    selected: _calendarFilter == leg['id'],
+                    onSelected: (_) => setState(() => _calendarFilter = leg['id']!),
+                  ),
+                ),
+              if (hasCustom)
+                TextButton(
+                  onPressed: _resetCalendarColors,
+                  child: const Text('Reset', style: TextStyle(fontSize: 11)),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 7,
+            childAspectRatio: 0.9,
+          ),
+          itemCount: 42,
+          itemBuilder: (_, idx) {
+            final d = DateTime(gridStart.year, gridStart.month, gridStart.day + idx);
+            final dateStr =
+                '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+            final inMonth = d.month == _calendarMonth.month;
+            final dayEvents = allEvents.where((e) => e['date'] == dateStr).toList();
+            final isSelected = _selectedCalendarDate == dateStr;
+            return InkWell(
+              onTap: () => setState(() => _selectedCalendarDate = dateStr),
+              child: Container(
+                margin: const EdgeInsets.all(2),
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isSelected ? Colors.indigo : Colors.grey.withAlpha(45),
+                    width: isSelected ? 2 : 1,
+                  ),
+                  color: inMonth ? null : Colors.grey.withAlpha(20),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${d.day}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: inMonth ? null : Colors.grey,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Wrap(
+                      spacing: 2,
+                      runSpacing: 2,
+                      children: dayEvents.take(4).map((ev) {
+                        final c = _calendarColors[ev['type']] ?? Colors.grey;
+                        return Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        if (_selectedCalendarDate != null) ...[
+          const SizedBox(height: 12),
+          Text('Events on $_selectedCalendarDate', style: const TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          if (selectedEvents.isEmpty)
+            const Text('No events recorded on this date.', style: TextStyle(color: Colors.grey))
+          else
+            ...selectedEvents.map((ev) {
+              final c = _calendarColors[ev['type']] ?? Colors.grey;
+              return Card(
+                child: ListTile(
+                  leading: CircleAvatar(backgroundColor: c, radius: 7),
+                  title: Text(ev['title'] ?? ''),
+                  subtitle: (ev['subtitle'] ?? '').toString().isNotEmpty ? Text(ev['subtitle']) : null,
+                ),
+              );
+            }),
+        ],
       ],
     );
   }
@@ -239,7 +667,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
       items: _irrigationLogs,
       addLabel: 'Add Irrigation Log',
       emptyText: 'No irrigation logs recorded yet.',
-      titleBuilder: (m) => '${m['source']} · ${m['duration']}',
+      titleBuilder: (m) => '${m['activityType'] ?? 'Watering'}${((m['source'] ?? '').toString().isNotEmpty) ? ' · ${m['source']}' : ''} · ${m['duration']}',
       subtitleBuilder: (m) => '${m['date']} ${m['notes'] ?? ''}',
       onAddOrEdit: ([existing, idx]) => _showIrrigationDialog(existing, idx),
       onDelete: (idx) {
@@ -383,9 +811,21 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
   Future<void> _showIrrigationDialog(
       Map<String, dynamic>? existing, int? idx) async {
     final loc = AppLocalizations.of(context);
-    final sourceCtrl = TextEditingController(text: existing?['source'] ?? '');
     final notesCtrl = TextEditingController(text: existing?['notes'] ?? '');
     final date = existing?['date'] ?? DateTime.now().toIso8601String().substring(0, 10);
+
+    final activityTypes = getActivityTypesList(_autocompleteSettings);
+    String selectedActivity = (existing?['activityType'] ?? '').toString();
+    if (!activityTypes.contains(selectedActivity)) {
+      selectedActivity = activityTypes.contains('Watering')
+          ? 'Watering'
+          : (activityTypes.isNotEmpty ? activityTypes.first : '');
+    }
+    String selectedSubOption = (existing?['source'] ?? '').toString();
+    final initialSubOpts = getActivitySubOptions(_autocompleteSettings, selectedActivity);
+    if (!initialSubOpts.contains(selectedSubOption)) {
+      selectedSubOption = '';
+    }
 
     final rawDur = (existing?['duration'] ?? '').toString().toLowerCase();
     final hrMatch = RegExp(r'(\d+(?:\.\d+)?)\s*h').firstMatch(rawDur);
@@ -399,11 +839,63 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing == null ? 'Add Irrigation Log' : 'Edit Irrigation Log'),
+          title: Text(existing == null ? 'Add Activity Log' : 'Edit Activity Log'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: sourceCtrl, decoration: const InputDecoration(labelText: 'Source (e.g. Borewell, Drip)')),
+              DropdownButtonFormField<String>(
+                value: activityTypes.contains(selectedActivity) && selectedActivity.isNotEmpty
+                    ? selectedActivity
+                    : null,
+                decoration: const InputDecoration(labelText: 'Activity Type'),
+                items: activityTypes
+                    .map((a) => DropdownMenuItem(value: a, child: Text(a)))
+                    .toList(),
+                onChanged: (v) => setDialogState(() {
+                  selectedActivity = v ?? '';
+                  selectedSubOption = '';
+                }),
+              ),
+              if (activityTypes.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'No activity types in Settings.',
+                      style: TextStyle(fontSize: 11, color: Colors.amber),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              Builder(builder: (_) {
+                final subOpts = getActivitySubOptions(_autocompleteSettings, selectedActivity);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      value: subOpts.contains(selectedSubOption) && selectedSubOption.isNotEmpty
+                          ? selectedSubOption
+                          : null,
+                      decoration: InputDecoration(
+                        labelText: selectedActivity == 'Watering' ? 'Irrigation Source' : 'Option',
+                      ),
+                      items: subOpts
+                          .map((opt) => DropdownMenuItem(value: opt, child: Text(opt)))
+                          .toList(),
+                      onChanged: (v) => setDialogState(() => selectedSubOption = v ?? ''),
+                    ),
+                    if (subOpts.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Text(
+                          'No options in Settings for this activity.',
+                          style: TextStyle(fontSize: 11, color: Colors.amber),
+                        ),
+                      ),
+                  ],
+                );
+              }),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -439,14 +931,16 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
             ElevatedButton(
               onPressed: () {
-                if (sourceCtrl.text.trim().isEmpty) return;
+                if (selectedActivity.trim().isEmpty) return;
+                if (selectedSubOption.trim().isEmpty) return;
                 if (selectedHours == 0 && selectedMinutes == 0) return;
                 final parts = <String>[];
                 if (selectedHours > 0) parts.add('$selectedHours ${selectedHours == 1 ? 'hr' : 'hrs'}');
                 if (selectedMinutes > 0) parts.add('$selectedMinutes ${selectedMinutes == 1 ? 'min' : 'mins'}');
                 final entry = {
                   'date': date,
-                  'source': sourceCtrl.text.trim(),
+                  'activityType': selectedActivity,
+                  'source': selectedSubOption.trim(),
                   'duration': parts.join(' '),
                   'notes': notesCtrl.text.trim(),
                 };
