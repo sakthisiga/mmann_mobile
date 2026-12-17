@@ -173,6 +173,8 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
     final saleCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
     String? editingRoundId;
+    String harvestDate = DateTime.now().toIso8601String().substring(0, 10);
+    String saleDate = '';
 
     void recalcSale() {
       final q = double.tryParse(qtyCtrl.text) ?? 0;
@@ -235,6 +237,51 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
               Row(
                 children: [
                   Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.event, size: 16),
+                      label: Text('Harvest: $harvestDate', style: const TextStyle(fontSize: 12)),
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: DateTime.tryParse(harvestDate) ?? DateTime.now(),
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime(2100),
+                        );
+                        if (picked != null) {
+                          setSheetState(() => harvestDate = picked.toIso8601String().substring(0, 10));
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.sell_outlined, size: 16),
+                      label: Text(
+                        saleDate.isEmpty ? 'Sale Date (opt)' : 'Sold: $saleDate',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      onPressed: () async {
+                        final minSale = DateTime.tryParse(harvestDate) ?? DateTime(2000);
+                        final initSale = DateTime.tryParse(saleDate);
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: (initSale != null && !initSale.isBefore(minSale)) ? initSale : minSale,
+                          firstDate: minSale,
+                          lastDate: DateTime(2100),
+                        );
+                        if (picked != null) {
+                          setSheetState(() => saleDate = picked.toIso8601String().substring(0, 10));
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
                     child: TextField(
                       controller: notesCtrl,
                       maxLines: 2,
@@ -246,9 +293,16 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
                     onPressed: () async {
                       final qty = double.tryParse(qtyCtrl.text) ?? 0;
                       if (qty <= 0) return;
+                      if (saleDate.isNotEmpty && saleDate.compareTo(harvestDate) < 0) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          const SnackBar(content: Text('Sale Date must be on or after Harvest Date.')),
+                        );
+                        return;
+                      }
                       final payload = {
                         'roundNo': rounds.length + 1,
-                        'harvestDate': DateTime.now().toIso8601String().substring(0, 10),
+                        'harvestDate': harvestDate,
+                        'saleDate': saleDate.isEmpty ? null : saleDate,
                         'quantity': qty,
                         'unit': 'kg',
                         'climberWage': 0,
@@ -264,6 +318,7 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
                       saleCtrl.clear();
                       notesCtrl.clear();
                       setSheetState(() {
+                        saleDate = '';
                         if (editingRoundId != null) {
                           rounds = rounds.map((r) => r['id'] == editingRoundId ? saved : r).toList();
                           editingRoundId = null;
@@ -281,17 +336,85 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
                     (r) => ListTile(
                       dense: true,
                       title: Text('${r['harvestDate']} • ${r['quantity']} ${r['unit']}'),
-                      subtitle: Text('Sale ₹${r['saleAmount']}${r['notes'] != null && r['notes'].toString().isNotEmpty ? ' • ${r['notes']}' : ''}'),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        onPressed: () {
-                          setSheetState(() {
-                            editingRoundId = r['id']?.toString();
-                            qtyCtrl.text = '${r['quantity'] ?? ''}';
-                            saleCtrl.text = '${r['saleAmount'] ?? ''}';
-                            notesCtrl.text = '${r['notes'] ?? ''}';
-                          });
-                        },
+                      subtitle: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text('Sale ₹${r['saleAmount']}'),
+                          if ((r['saleDate'] ?? '').toString().isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.lightBlue.withAlpha(28),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: Colors.lightBlue.withAlpha(90)),
+                              ),
+                              child: Text(
+                                'Sold: ${r['saleDate']}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.lightBlue,
+                                ),
+                              ),
+                            ),
+                          if (r['notes'] != null && r['notes'].toString().isNotEmpty)
+                            Text('• ${r['notes']}'),
+                        ],
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if ((r['saleDate'] ?? '').toString().isEmpty)
+                            TextButton.icon(
+                              onPressed: () async {
+                                final hDate = (r['harvestDate'] ?? harvestDate).toString();
+                                final minDate = DateTime.tryParse(hDate) ?? DateTime(2000);
+                                final now = DateTime.now();
+                                final picked = await showDatePicker(
+                                  context: ctx,
+                                  initialDate: now.isBefore(minDate) ? minDate : now,
+                                  firstDate: minDate,
+                                  lastDate: DateTime(2100),
+                                );
+                                if (picked == null) return;
+                                final pickedStr = picked.toIso8601String().substring(0, 10);
+                                final resp = await ref.read(dioProvider).put(
+                                  '/v1/crop-cycles/$cycleId/rounds/${r['id']}',
+                                  data: {
+                                    'roundNo': r['roundNo'] ?? 1,
+                                    'harvestDate': hDate,
+                                    'saleDate': pickedStr,
+                                    'quantity': r['quantity'],
+                                    'unit': r['unit'] ?? 'kg',
+                                    'climberWage': r['climberWage'] ?? 0,
+                                    'saleAmount': r['saleAmount'] ?? 0,
+                                    'notes': r['notes'] ?? '',
+                                  },
+                                );
+                                final saved = Map<String, dynamic>.from(resp.data);
+                                setSheetState(() {
+                                  rounds = rounds.map((x) => x['id'] == r['id'] ? saved : x).toList();
+                                });
+                              },
+                              icon: const Icon(Icons.sell_outlined, size: 15),
+                              label: const Text('Add Sale Date', style: TextStyle(fontSize: 11)),
+                            ),
+                          IconButton(
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            onPressed: () {
+                              setSheetState(() {
+                                editingRoundId = r['id']?.toString();
+                                harvestDate = (r['harvestDate'] ?? harvestDate).toString();
+                                saleDate = (r['saleDate'] ?? '').toString();
+                                qtyCtrl.text = '${r['quantity'] ?? ''}';
+                                saleCtrl.text = '${r['saleAmount'] ?? ''}';
+                                notesCtrl.text = '${r['notes'] ?? ''}';
+                              });
+                            },
+                          ),
+                        ],
                       ),
                     ),
                   ),
