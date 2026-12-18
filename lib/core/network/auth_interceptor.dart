@@ -62,6 +62,23 @@ class AuthInterceptor extends QueuedInterceptor {
     // Check if error is 401 Unauthorized and not already refreshing
     final isRefreshRequest = err.requestOptions.path.contains(ApiEndpoints.refreshToken);
     if (response?.statusCode == 401 && !isRefreshRequest) {
+      // If another queued request already refreshed the token, retry immediately with the new token
+      final requestAuthHeader = err.requestOptions.headers['Authorization']?.toString();
+      final currentAccessToken = await storageService.getAccessToken();
+      if (currentAccessToken != null &&
+          currentAccessToken.isNotEmpty &&
+          requestAuthHeader != null &&
+          requestAuthHeader != 'Bearer $currentAccessToken') {
+        try {
+          final retryOptions = err.requestOptions;
+          retryOptions.headers['Authorization'] = 'Bearer $currentAccessToken';
+          final retryResponse = await dio.fetch(retryOptions);
+          return handler.resolve(retryResponse);
+        } catch (retryErr) {
+          return handler.next(err);
+        }
+      }
+
       final refreshToken = await storageService.getRefreshToken();
 
       if (refreshToken != null && refreshToken.isNotEmpty) {
