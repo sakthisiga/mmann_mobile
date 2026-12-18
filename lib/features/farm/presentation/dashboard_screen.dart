@@ -18,6 +18,8 @@ import '../state/farm_notifier.dart';
 import 'add_farm_modal.dart';
 import 'farm_map_screen.dart';
 import '../../plot/presentation/crop_cycles_screen.dart';
+import '../../finance/presentation/common_finance_screen.dart';
+import 'portfolio_analytics_widget.dart';
 import 'farm_switcher_widget.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -382,9 +384,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                       _buildQuickActionButton(
                         icon: Icons.currency_rupee_rounded,
-                        label: loc.tr('expenses'),
+                        label: 'Common Finance',
                         color: AppColors.lightAccentCoral,
                         isDark: isDark,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const CommonFinanceScreen(),
+                          ),
+                        ),
                       ),
                       _buildQuickActionButton(
                         icon: Icons.water_drop_rounded,
@@ -400,6 +407,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                     ],
                   ),
+                  const PortfolioAnalyticsWidget(),
                 ],
               ),
             ),
@@ -1388,6 +1396,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       onTap: () {
                         Navigator.pop(bottomCtx);
                         EditProfileSheet.show(context);
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.account_balance_wallet_outlined),
+                      title: const Text('Common Finance'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        Navigator.pop(bottomCtx);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const CommonFinanceScreen(),
+                          ),
+                        );
                       },
                     ),
                     ListTile(

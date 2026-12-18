@@ -42,7 +42,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       'section': 'expenses',
       'label': 'Expenses',
       'fields': [
-        {'key': 'category', 'label': 'Category'},
         {'key': 'bought_from', 'label': 'Bought From'},
       ],
     },

@@ -46,6 +46,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
   DateTime _calendarMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
   String? _selectedCalendarDate;
   String _calendarFilter = 'all';
+  int _irrPage = 1;
 
   static const Map<String, Color> _defaultCalendarColors = {
     'irrigation': Color(0xFF06B6D4),
@@ -674,6 +675,9 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
         setState(() => _irrigationLogs.removeAt(idx));
         _saveLocalLogs();
       },
+      currentPage: _irrPage,
+      pageSize: 10,
+      onPageChanged: (p) => setState(() => _irrPage = p),
     );
   }
 
@@ -748,7 +752,23 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
     required String Function(Map<String, dynamic>) subtitleBuilder,
     required void Function([Map<String, dynamic>? existing, int? idx]) onAddOrEdit,
     required void Function(int idx) onDelete,
+    int? currentPage,
+    int pageSize = 10,
+    ValueChanged<int>? onPageChanged,
   }) {
+    final usePagination = currentPage != null && onPageChanged != null;
+    final totalPages = usePagination
+        ? (items.isEmpty ? 1 : (items.length / pageSize).ceil())
+        : 1;
+    final safePage = usePagination ? currentPage.clamp(1, totalPages) : 1;
+    final visibleEntries = usePagination
+        ? items
+            .asMap()
+            .entries
+            .skip((safePage - 1) * pageSize)
+            .take(pageSize)
+        : items.asMap().entries;
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -765,8 +785,8 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
               child: Text(emptyText),
             ),
           )
-        else
-          ...items.asMap().entries.map((entry) {
+        else ...[
+          ...visibleEntries.map((entry) {
             final idx = entry.key;
             final item = entry.value;
             return Card(
@@ -804,6 +824,30 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
               ),
             );
           }),
+          if (usePagination && totalPages > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: safePage > 1 ? () => onPageChanged(safePage - 1) : null,
+                    icon: const Icon(Icons.chevron_left, size: 18),
+                    label: const Text('Prev'),
+                  ),
+                  Text(
+                    'Page $safePage / $totalPages (${items.length})',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: safePage < totalPages ? () => onPageChanged(safePage + 1) : null,
+                    icon: const Icon(Icons.chevron_right, size: 18),
+                    label: const Text('Next'),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ],
     );
   }
@@ -1017,7 +1061,11 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
 
   Future<void> _showExpenseDialog(
       Map<String, dynamic>? existing, int? idx) async {
-    final catCtrl = TextEditingController(text: existing?['category'] ?? '');
+    final activityTypes = getActivityTypesList(_autocompleteSettings);
+    String selectedCategory = (existing?['category'] ?? '').toString();
+    if (!activityTypes.contains(selectedCategory)) {
+      selectedCategory = activityTypes.isNotEmpty ? activityTypes.first : '';
+    }
     final amtCtrl = TextEditingController(text: existing?['amount']?.toString() ?? '');
     final boughtCtrl = TextEditingController(text: existing?['boughtFrom'] ?? '');
     final notesCtrl = TextEditingController(text: existing?['notes'] ?? '');
@@ -1025,43 +1073,54 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
 
     await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'Add Expense' : 'Edit Expense'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: catCtrl, decoration: const InputDecoration(labelText: 'Category (Labor, Fertilizer...)')),
-            TextField(controller: amtCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (₹)')),
-            TextField(controller: boughtCtrl, decoration: const InputDecoration(labelText: 'Bought From (Shop / Vendor)')),
-            TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Add Expense' : 'Edit Expense'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: activityTypes.contains(selectedCategory) && selectedCategory.isNotEmpty
+                    ? selectedCategory
+                    : null,
+                decoration: const InputDecoration(labelText: 'Category (Activity Type)'),
+                items: activityTypes
+                    .map((a) => DropdownMenuItem(value: a, child: Text(a)))
+                    .toList(),
+                onChanged: (v) => setDialogState(() => selectedCategory = v ?? ''),
+              ),
+              TextField(controller: amtCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (₹)')),
+              TextField(controller: boughtCtrl, decoration: const InputDecoration(labelText: 'Bought From (Shop / Vendor)')),
+              TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () {
+                final amt = double.tryParse(amtCtrl.text.trim());
+                if (selectedCategory.trim().isEmpty || amt == null) return;
+                final entry = {
+                  'date': date,
+                  'category': selectedCategory.trim(),
+                  'amount': amt,
+                  'boughtFrom': boughtCtrl.text.trim(),
+                  'notes': notesCtrl.text.trim(),
+                };
+                setState(() {
+                  if (idx != null) {
+                    _expenses[idx] = entry;
+                  } else {
+                    _expenses.insert(0, entry);
+                  }
+                });
+                _saveLocalLogs();
+                Navigator.pop(ctx);
+              },
+              child: const Text('Save'),
+            ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () {
-              final amt = double.tryParse(amtCtrl.text.trim());
-              if (catCtrl.text.trim().isEmpty || amt == null) return;
-              final entry = {
-                'date': date,
-                'category': catCtrl.text.trim(),
-                'amount': amt,
-                'boughtFrom': boughtCtrl.text.trim(),
-                'notes': notesCtrl.text.trim(),
-              };
-              setState(() {
-                if (idx != null) {
-                  _expenses[idx] = entry;
-                } else {
-                  _expenses.insert(0, entry);
-                }
-              });
-              _saveLocalLogs();
-              Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
   }

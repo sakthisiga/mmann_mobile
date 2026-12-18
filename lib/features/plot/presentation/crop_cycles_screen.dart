@@ -65,7 +65,19 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
     String selectedPlotId = plots.first.id;
     String cropType = 'plantation_perennial';
     String seasonTag = 'perennial';
-    final cropCtrl = TextEditingController();
+    String selectedCropName = '';
+    List<String> cropOptions = [];
+    try {
+      final sRes = await ref.read(dioProvider).get('/v1/settings/autocomplete');
+      if (sRes.data is List) {
+        cropOptions = (sRes.data as List)
+            .where((i) => i['section'] == 'harvest_log' && i['fieldKey'] == 'crop')
+            .map((i) => (i['value'] ?? '').toString())
+            .where((v) => v.isNotEmpty)
+            .toList();
+      }
+    } catch (_) {}
+    if (!mounted) return;
     final varietyCtrl = TextEditingController();
     final standingCtrl = TextEditingController();
     final bearingCtrl = TextEditingController();
@@ -89,10 +101,27 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
                     if (v != null) setDlgState(() => selectedPlotId = v);
                   },
                 ),
-                TextField(
-                  controller: cropCtrl,
+                DropdownButtonFormField<String>(
+                  initialValue: cropOptions.contains(selectedCropName) && selectedCropName.isNotEmpty
+                      ? selectedCropName
+                      : null,
                   decoration: const InputDecoration(labelText: 'Crop Name *'),
+                  items: cropOptions
+                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                      .toList(),
+                  onChanged: (v) => setDlgState(() => selectedCropName = v ?? ''),
                 ),
+                if (cropOptions.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'No crops in Settings (Harvest Log → Crop).',
+                        style: TextStyle(fontSize: 11, color: Colors.amber),
+                      ),
+                    ),
+                  ),
                 DropdownButtonFormField<String>(
                   initialValue: cropType,
                   decoration: const InputDecoration(labelText: 'Track Type'),
@@ -145,10 +174,10 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
       ),
     );
 
-    if (saved == true && cropCtrl.text.trim().isNotEmpty) {
+    if (saved == true && selectedCropName.trim().isNotEmpty) {
       final resp = await ref.read(dioProvider).post('/v1/farms/$farmId/crop-cycles', data: {
         'plotId': selectedPlotId,
-        'cropName': cropCtrl.text.trim(),
+        'cropName': selectedCropName.trim(),
         'cropType': cropType,
         'variety': varietyCtrl.text.trim(),
         'seasonTag': seasonTag,
