@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/constants/farm_activities.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/localization/app_localizations.dart';
+import '../../../core/utils/formatters.dart';
 import '../../document/data/document_model.dart';
 import '../../document/presentation/add_document_modal.dart';
 import '../../document/state/document_notifier.dart';
@@ -220,10 +221,10 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
           spacing: 10,
           runSpacing: 10,
           children: [
-            _kpiTile('Harvest Value', '₹${totalHarvVal.toStringAsFixed(0)}', Colors.indigo),
-            _kpiTile('Total Income', '₹${totalInc.toStringAsFixed(0)}', Colors.teal),
-            _kpiTile('Total Expenses', '₹${totalExp.toStringAsFixed(0)}', Colors.amber),
-            _kpiTile('Net Profit', '₹${net.toStringAsFixed(0)}', net >= 0 ? Colors.green : Colors.red),
+            _kpiTile('Harvest Value', formatInr(totalHarvVal), Colors.indigo),
+            _kpiTile('Total Income', formatInr(totalInc), Colors.teal),
+            _kpiTile('Total Expenses', formatInr(totalExp), Colors.amber),
+            _kpiTile('Net Profit', formatInr(net), net >= 0 ? Colors.green : Colors.red),
           ],
         ),
         const SizedBox(height: 16),
@@ -297,7 +298,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                               children: [
                                 Text(type, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                                 Text(
-                                  '${hrs.toStringAsFixed(1)} hrs ($count) / ${(pct * 100).round()}%',
+                                  '${formatNum1(hrs)} hrs ($count) / ${(pct * 100).round()}%',
                                   style: const TextStyle(fontSize: 12),
                                 ),
                               ],
@@ -395,7 +396,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
         events.add({
           'date': date,
           'type': 'harvest',
-          'title': '${r['quantity'] ?? ''} ${r['unit'] ?? ''} · ₹${r['saleAmount'] ?? r['estimatedValue'] ?? 0}',
+          'title': '${r['quantity'] ?? ''} ${r['unit'] ?? ''} · ${formatInr(num.tryParse('${r['saleAmount'] ?? r['estimatedValue'] ?? 0}'))}',
           'subtitle': (r['cropName'] ?? '').toString(),
         });
       }
@@ -407,7 +408,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
         events.add({
           'date': date,
           'type': 'expenses',
-          'title': '${e['category'] ?? 'Expense'} · ₹${e['amount'] ?? 0}',
+          'title': '${e['category'] ?? 'Expense'} · ${formatInr(num.tryParse('${e['amount'] ?? 0}'))}',
           'subtitle': (e['boughtFrom'] ?? e['notes'] ?? '').toString(),
         });
       }
@@ -419,7 +420,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
         events.add({
           'date': date,
           'type': 'income',
-          'title': '₹${inc['amount'] ?? 0}',
+          'title': formatInr(num.tryParse('${inc['amount'] ?? 0}')),
           'subtitle': (inc['receivedFrom'] ?? inc['source'] ?? '').toString(),
         });
       }
@@ -691,7 +692,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
         final val = (m['estimatedValue'] as num?)?.toDouble() ?? 0;
         final rec = (m['receivedAmount'] as num?)?.toDouble() ?? 0;
         final bal = val - rec;
-        final fin = val > 0 ? ' · Value: ₹${val.toStringAsFixed(0)} · Rec: ₹${rec.toStringAsFixed(0)} · Bal: ₹${bal.toStringAsFixed(0)}' : '';
+        final fin = val > 0 ? ' · Value: ${formatInr(val)} · Rec: ${formatInr(rec)} · Bal: ${formatInr(bal)}' : '';
         return '${m['date']}$fin ${m['notes'] ?? ''}';
       },
       onAddOrEdit: ([existing, idx]) => _showHarvestDialog(existing, idx),
@@ -720,7 +721,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             children: [
               const Text('Total Plot Expenses',
                   style: TextStyle(fontWeight: FontWeight.bold)),
-              Text('₹${total.toStringAsFixed(0)}',
+              Text(formatInr(total),
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w900)),
             ],
@@ -731,7 +732,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             items: _expenses,
             addLabel: 'Add Expense',
             emptyText: 'No expenses recorded yet.',
-            titleBuilder: (m) => '${m['category']} · ₹${m['amount']}',
+            titleBuilder: (m) => '${m['category']} · ${formatInr(num.tryParse('${m['amount'] ?? 0}'))}',
             subtitleBuilder: (m) => '${m['date']}${m['boughtFrom'] != null && m['boughtFrom'].toString().isNotEmpty ? ' · ${m['boughtFrom']}' : ''} ${m['notes'] ?? ''}',
             onAddOrEdit: ([existing, idx]) => _showExpenseDialog(existing, idx),
             onDelete: (idx) {
@@ -1143,7 +1144,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             children: [
               const Text('Total Plot Income',
                   style: TextStyle(fontWeight: FontWeight.bold)),
-              Text('₹${total.toStringAsFixed(0)}',
+              Text(formatInr(total),
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w900)),
             ],
@@ -1154,7 +1155,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             items: _incomes,
             addLabel: 'Add Income',
             emptyText: 'No income recorded yet.',
-            titleBuilder: (m) => '${m['source']} · ₹${m['amount']}',
+            titleBuilder: (m) => '${m['source']} · ${formatInr(num.tryParse('${m['amount'] ?? 0}'))}',
             subtitleBuilder: (m) => '${m['date']}${m['receivedFrom'] != null && m['receivedFrom'].toString().isNotEmpty ? ' · ${m['receivedFrom']}' : ''} ${m['notes'] ?? ''}',
             onAddOrEdit: ([existing, idx]) => _showIncomeDialog(existing, idx),
             onDelete: (idx) {

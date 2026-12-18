@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/utils/formatters.dart';
 import '../state/farm_notifier.dart';
 
 class PortfolioAnalyticsWidget extends ConsumerStatefulWidget {
@@ -270,11 +271,11 @@ class _PortfolioAnalyticsWidgetState
           spacing: 8,
           runSpacing: 8,
           children: [
-            _kpi(loc.tr('pa_harvest_value'), '₹${totalHarv.toStringAsFixed(0)}', Colors.indigo),
-            _kpi(loc.tr('pa_total_income'), '₹${totalInc.toStringAsFixed(0)}', Colors.teal),
-            _kpi(loc.tr('pa_total_expenses'), '₹${totalExp.toStringAsFixed(0)}', Colors.amber),
-            _kpi(loc.tr('pa_net_profit'), '₹${net.toStringAsFixed(0)}', net >= 0 ? Colors.green : Colors.red),
-            _kpi(loc.tr('pa_activity_hours'), '${totalHrs.toStringAsFixed(1)} hrs', Colors.cyan),
+            _kpi(loc.tr('pa_harvest_value'), formatInr(totalHarv), Colors.indigo),
+            _kpi(loc.tr('pa_total_income'), formatInr(totalInc), Colors.teal),
+            _kpi(loc.tr('pa_total_expenses'), formatInr(totalExp), Colors.amber),
+            _kpi(loc.tr('pa_net_profit'), formatInr(net), net >= 0 ? Colors.green : Colors.red),
+            _kpi(loc.tr('pa_activity_hours'), '${formatNum1(totalHrs)} hrs', Colors.cyan),
           ],
         ),
         const SizedBox(height: 14),
@@ -293,7 +294,7 @@ class _PortfolioAnalyticsWidgetState
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(loc.tr('pa_harvest_value'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                      Text('₹${totalHarv.toStringAsFixed(0)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      Text(formatInr(totalHarv), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -303,7 +304,7 @@ class _PortfolioAnalyticsWidgetState
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(loc.tr('pa_received_lbl'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                      Text('₹${totalHarvReceived.toStringAsFixed(0)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      Text(formatInr(totalHarvReceived), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -340,7 +341,7 @@ class _PortfolioAnalyticsWidgetState
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text('${f['name']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                            Text('${loc.tr('income')} ₹${inc.toStringAsFixed(0)} · ${loc.tr('expenses')} ₹${exp.toStringAsFixed(0)}', style: const TextStyle(fontSize: 11)),
+                            Text('${loc.tr('income')} ${formatInr(inc)} · ${loc.tr('expenses')} ${formatInr(exp)}', style: const TextStyle(fontSize: 11)),
                           ],
                         ),
                         const SizedBox(height: 4),
@@ -378,7 +379,7 @@ class _PortfolioAnalyticsWidgetState
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(e.key, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                              Text('₹${e.value.toStringAsFixed(0)} (${(pct * 100).round()}%)', style: const TextStyle(fontSize: 12)),
+                              Text('${formatInr(e.value)} (${(pct * 100).round()}%)', style: const TextStyle(fontSize: 12)),
                             ],
                           ),
                           const SizedBox(height: 3),
@@ -414,7 +415,7 @@ class _PortfolioAnalyticsWidgetState
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(e.key, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                              Text('${e.value.toStringAsFixed(1)} hrs (${(pct * 100).round()}%)', style: const TextStyle(fontSize: 12)),
+                              Text('${formatNum1(e.value)} hrs (${(pct * 100).round()}%)', style: const TextStyle(fontSize: 12)),
                             ],
                           ),
                           const SizedBox(height: 3),
@@ -492,9 +493,9 @@ class _PortfolioAnalyticsWidgetState
                                 DataCell(Text('${f['name']}', style: const TextStyle(fontWeight: FontWeight.bold))),
                                 DataCell(Text('$pCount')),
                                 DataCell(Text('$cCount')),
-                                DataCell(Text('₹${exp.toStringAsFixed(0)}')),
-                                DataCell(Text('₹${inc.toStringAsFixed(0)}')),
-                                DataCell(Text('₹${fNet.toStringAsFixed(0)}')),
+                                DataCell(Text(formatInr(exp))),
+                                DataCell(Text(formatInr(inc))),
+                                DataCell(Text(formatInr(fNet))),
                               ],
                             );
                           }).toList(),
@@ -516,10 +517,10 @@ class _PortfolioAnalyticsWidgetState
                             final pNet = inc - exp;
                             return DataRow(cells: [
                               DataCell(Text('${p['name']}')),
-                              DataCell(Text(hrs.toStringAsFixed(1))),
-                              DataCell(Text('₹${exp.toStringAsFixed(0)}')),
-                              DataCell(Text('₹${inc.toStringAsFixed(0)}')),
-                              DataCell(Text('₹${pNet.toStringAsFixed(0)}')),
+                              DataCell(Text(formatNum1(hrs))),
+                              DataCell(Text(formatInr(exp))),
+                              DataCell(Text(formatInr(inc))),
+                              DataCell(Text(formatInr(pNet))),
                             ]);
                           }).toList(),
                         ),
