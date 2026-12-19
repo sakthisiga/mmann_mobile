@@ -208,8 +208,9 @@ class _PhoneLoginScreenState extends ConsumerState<PhoneLoginScreen> {
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(14),
                       child: Image.asset(
-                        'assets/images/logo.png',
+                        'assets/images/logo-${loc.locale.languageCode}.png',
                         fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => Image.asset('assets/images/logo.png', fit: BoxFit.contain),
                       ),
                     ),
                   ),
@@ -218,25 +219,26 @@ class _PhoneLoginScreenState extends ConsumerState<PhoneLoginScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Image.asset(
-                          isDark
-                              ? 'assets/images/wordmark-light.png'
-                              : 'assets/images/wordmark-dark.png',
-                          height: 30,
-                          fit: BoxFit.contain,
-                          alignment: Alignment.centerLeft,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          loc.tr('app_name'),
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                            color: isDark
-                                ? AppColors.darkTextPrimary
-                                : AppColors.lightTextPrimary,
+                        if (loc.locale.languageCode == 'en')
+                          Image.asset(
+                            isDark
+                                ? 'assets/images/wordmark-light.png'
+                                : 'assets/images/wordmark-dark.png',
+                            height: 30,
+                            fit: BoxFit.contain,
+                            alignment: Alignment.centerLeft,
+                          )
+                        else
+                          Text(
+                            loc.tr('app_name'),
+                            style: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w900,
+                              color: isDark
+                                  ? AppColors.darkTextPrimary
+                                  : AppColors.lightTextPrimary,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),

@@ -67,8 +67,9 @@ class LanguageSelectScreen extends ConsumerWidget {
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(14),
                       child: Image.asset(
-                        'assets/images/logo.png',
+                        'assets/images/logo-${currentLocale.languageCode}.png',
                         fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => Image.asset('assets/images/logo.png', fit: BoxFit.contain),
                       ),
                     ),
                   ),
@@ -77,25 +78,26 @@ class LanguageSelectScreen extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Image.asset(
-                          isDark
-                              ? 'assets/images/wordmark-light.png'
-                              : 'assets/images/wordmark-dark.png',
-                          height: 30,
-                          fit: BoxFit.contain,
-                          alignment: Alignment.centerLeft,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          AppLocalizations(currentLocale).tr('app_name'),
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                            color: isDark
-                                ? AppColors.darkTextPrimary
-                                : AppColors.lightTextPrimary,
+                        if (currentLocale.languageCode == 'en')
+                          Image.asset(
+                            isDark
+                                ? 'assets/images/wordmark-light.png'
+                                : 'assets/images/wordmark-dark.png',
+                            height: 30,
+                            fit: BoxFit.contain,
+                            alignment: Alignment.centerLeft,
+                          )
+                        else
+                          Text(
+                            AppLocalizations(currentLocale).tr('app_name'),
+                            style: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w900,
+                              color: isDark
+                                  ? AppColors.darkTextPrimary
+                                  : AppColors.lightTextPrimary,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),

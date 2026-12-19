@@ -1719,25 +1719,26 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          Image.asset(
-                            isDark
-                                ? 'assets/images/wordmark-light.png'
-                                : 'assets/images/wordmark-dark.png',
-                            height: 10,
-                            fit: BoxFit.contain,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            '· மருதமண்',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
-                              color: isDark
-                                  ? AppColors.darkTextSecondary
-                                  : AppColors.lightTextSecondary,
+                          if (AppLocalizations.of(context).locale.languageCode == 'en')
+                            Image.asset(
+                              isDark
+                                  ? 'assets/images/wordmark-light.png'
+                                  : 'assets/images/wordmark-dark.png',
+                              height: 10,
+                              fit: BoxFit.contain,
+                            )
+                          else
+                            Text(
+                              AppLocalizations.of(context).tr('app_name'),
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.5,
+                                color: isDark
+                                    ? AppColors.darkTextSecondary
+                                    : AppColors.lightTextSecondary,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),
