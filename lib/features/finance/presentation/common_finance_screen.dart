@@ -96,7 +96,9 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
   List<_SelectablePlotOnly> _plotOnlyItems = [];
   List<Map<String, dynamic>> _settingsItems = [];
   List<Map<String, dynamic>> _bulkEntries = [];
-  String _historyFilter = 'all';
+  String _historyRoundFilter = 'ALL';
+  int _historyPage = 1;
+  static const int _historyPageSize = 5;
   bool _loadingEntries = false;
 
   @override
@@ -1117,37 +1119,55 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                 ),
                 const SizedBox(height: 24),
                 Text(
-                  loc.tr('cf_history_title'),
+                  '${_entryType == 'income' ? loc.tr('income') : loc.tr('expenses')} · ${loc.tr('cf_history_title')}',
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    ChoiceChip(
-                      label: Text(loc.tr('cf_all_types')),
-                      selected: _historyFilter == 'all',
-                      onSelected: (_) => setState(() => _historyFilter = 'all'),
+                if (_entryType == 'income') ...() {
+                  final roundSet = <String>{};
+                  for (final e in _bulkEntries) {
+                    if (e['type'] != 'income') continue;
+                    for (final raw in (e['items'] as List? ?? [])) {
+                      final src = ((raw as Map)['categoryOrSource'] ?? '').toString().trim();
+                      if (src.isNotEmpty) roundSet.add(src);
+                    }
+                  }
+                  final rounds = roundSet.toList()..sort();
+                  if (rounds.isEmpty) return <Widget>[];
+                  return <Widget>[
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: rounds.contains(_historyRoundFilter) ? _historyRoundFilter : 'ALL',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Round Filter',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      items: [
+                        const DropdownMenuItem(value: 'ALL', child: Text('All Rounds')),
+                        ...rounds.map((r) => DropdownMenuItem(value: r, child: Text(r))),
+                      ],
+                      onChanged: (v) => setState(() {
+                        _historyRoundFilter = v ?? 'ALL';
+                        _historyPage = 1;
+                      }),
                     ),
-                    ChoiceChip(
-                      label: Text(loc.tr('expenses')),
-                      selected: _historyFilter == 'expense',
-                      onSelected: (_) => setState(() => _historyFilter = 'expense'),
-                    ),
-                    ChoiceChip(
-                      label: Text(loc.tr('income')),
-                      selected: _historyFilter == 'income',
-                      onSelected: (_) => setState(() => _historyFilter = 'income'),
-                    ),
-                  ],
-                ),
+                  ];
+                }(),
                 const SizedBox(height: 10),
                 if (_loadingEntries)
                   const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()))
                 else ...() {
-                  final entries = _historyFilter == 'all'
-                      ? _bulkEntries
-                      : _bulkEntries.where((e) => e['type'] == _historyFilter).toList();
+                  final entries = _bulkEntries.where((e) {
+                    if (e['type'] != _entryType) return false;
+                    if (_entryType == 'income' && _historyRoundFilter != 'ALL') {
+                      final match = (e['items'] as List? ?? []).any(
+                        (raw) => ((raw as Map)['categoryOrSource'] ?? '').toString().trim() == _historyRoundFilter,
+                      );
+                      if (!match) return false;
+                    }
+                    return true;
+                  }).toList();
                   if (entries.isEmpty) {
                     return [
                       Padding(
@@ -1156,47 +1176,141 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                       ),
                     ];
                   }
-                  return entries.map((entry) {
-                    final isIncome = entry['type'] == 'income';
-                    final totalAmt = num.tryParse('${entry['totalAmount'] ?? 0}') ?? 0;
-                    final items = (entry['items'] as List? ?? []);
-                    return Card(
-                      child: ExpansionTile(
-                        title: Text(
-                          '${formatInr(totalAmt)} · ${entry['categoryOrSource'] ?? ''}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  final totalPages = (entries.length / _historyPageSize).ceil().clamp(1, 999999);
+                  final safePage = _historyPage.clamp(1, totalPages);
+                  final start = (safePage - 1) * _historyPageSize;
+                  final paged = entries.skip(start).take(_historyPageSize).toList();
+                  return <Widget>[
+                    ...paged.map((entry) {
+                      final isIncome = entry['type'] == 'income';
+                      final totalAmt = num.tryParse('${entry['totalAmount'] ?? 0}') ?? 0;
+                      final items = (entry['items'] as List? ?? []);
+                      return Card(
+                        child: ExpansionTile(
+                          title: Text(
+                            '${formatInr(totalAmt)} · ${entry['categoryOrSource'] ?? ''}',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
+                          subtitle: Text(
+                            '${isIncome ? loc.tr('income') : loc.tr('expenses')} · ${entry['date'] ?? ''} · ${entry['itemCount'] ?? 0} item(s)',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.edit_outlined, size: 19),
+                                onPressed: () => _showEditBatchDialog(entry),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline, size: 19, color: Colors.redAccent),
+                                onPressed: () => _deleteBatch(entry),
+                              ),
+                            ],
+                          ),
+                          children: () {
+                            final grouped = <String, List<Map<String, dynamic>>>{};
+                            for (final raw in items) {
+                              final it = Map<String, dynamic>.from(raw as Map);
+                              final fName = (it['farmName'] ?? 'Farm').toString();
+                              grouped.putIfAbsent(fName, () => []).add(it);
+                            }
+                            final widgets = <Widget>[];
+                            grouped.forEach((farmName, grpItems) {
+                              if (grpItems.length > 1) {
+                                final fTotal = grpItems.fold<double>(
+                                  0,
+                                  (s, x) => s + (double.tryParse('${x['amount'] ?? 0}') ?? 0),
+                                );
+                                widgets.add(
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          '$farmName (${grpItems.length})',
+                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                                        ),
+                                        Text(
+                                          formatInr(fTotal),
+                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                                for (final it in grpItems) {
+                                  widgets.add(
+                                    ListTile(
+                                      dense: true,
+                                      contentPadding: const EdgeInsets.only(left: 32, right: 16),
+                                      title: Text(
+                                        (it['plotName'] ?? '').toString(),
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      subtitle: isIncome && (it['categoryOrSource'] ?? '').toString().isNotEmpty
+                                          ? Text(
+                                              (it['categoryOrSource'] ?? '').toString(),
+                                              style: const TextStyle(fontSize: 11),
+                                            )
+                                          : null,
+                                      trailing: Text(
+                                        formatInr(num.tryParse('${it['amount'] ?? 0}')),
+                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                                      ),
+                                    ),
+                                  );
+                                }
+                              } else {
+                                final it = grpItems.first;
+                                widgets.add(
+                                  ListTile(
+                                    dense: true,
+                                    title: Text('${it['plotName']} · $farmName'),
+                                    subtitle: isIncome && (it['categoryOrSource'] ?? '').toString().isNotEmpty
+                                        ? Text(
+                                            (it['categoryOrSource'] ?? '').toString(),
+                                            style: const TextStyle(fontSize: 11),
+                                          )
+                                        : null,
+                                    trailing: Text(
+                                      formatInr(num.tryParse('${it['amount'] ?? 0}')),
+                                      style: const TextStyle(fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                );
+                              }
+                            });
+                            return widgets;
+                          }(),
                         ),
-                        subtitle: Text(
-                          '${isIncome ? loc.tr('income') : loc.tr('expenses')} · ${entry['date'] ?? ''} · ${entry['itemCount'] ?? 0} item(s)',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
+                      );
+                    }),
+                    if (totalPages > 1)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined, size: 19),
-                              onPressed: () => _showEditBatchDialog(entry),
+                            OutlinedButton.icon(
+                              onPressed: safePage > 1 ? () => setState(() => _historyPage = safePage - 1) : null,
+                              icon: const Icon(Icons.chevron_left, size: 18),
+                              label: const Text('Prev'),
                             ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline, size: 19, color: Colors.redAccent),
-                              onPressed: () => _deleteBatch(entry),
+                            Text(
+                              'Page $safePage / $totalPages (${entries.length})',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: safePage < totalPages ? () => setState(() => _historyPage = safePage + 1) : null,
+                              icon: const Icon(Icons.chevron_right, size: 18),
+                              label: const Text('Next'),
                             ),
                           ],
                         ),
-                        children: items.map((raw) {
-                          final it = Map<String, dynamic>.from(raw as Map);
-                          return ListTile(
-                            dense: true,
-                            title: Text('${it['plotName']} · ${it['farmName']}'),
-                            trailing: Text(
-                              formatInr(num.tryParse('${it['amount'] ?? 0}')),
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          );
-                        }).toList(),
                       ),
-                    );
-                  }).toList();
+                  ];
                 }(),
                 const SizedBox(height: 24),
               ],
