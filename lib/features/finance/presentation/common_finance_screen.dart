@@ -353,9 +353,16 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
     );
     if (ok == true) {
       try {
+        final itemIds = (entry['items'] as List? ?? [])
+            .map((e) => ((e as Map)['id'] ?? '').toString())
+            .where((s) => s.isNotEmpty)
+            .toList();
         await ref.read(dioProvider).delete(
           '/v1/finance/bulk-entries/${entry['batchId']}',
-          queryParameters: {'type': entry['type']},
+          queryParameters: {
+            'type': entry['type'],
+            if (itemIds.isNotEmpty) 'itemIds': itemIds.join(','),
+          },
         );
         if (mounted) {
           await _loadBulkEntries();
