@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/farm_activities.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/utils/formatters.dart';
 import '../../farm/state/farm_notifier.dart';
 import '../../plot/state/plot_notifier.dart';
 
@@ -94,11 +95,272 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
   List<_SelectableCropNode> _nodes = [];
   List<_SelectablePlotOnly> _plotOnlyItems = [];
   List<Map<String, dynamic>> _settingsItems = [];
+  List<Map<String, dynamic>> _bulkEntries = [];
+  String _historyFilter = 'all';
+  bool _loadingEntries = false;
 
   @override
   void initState() {
     super.initState();
     _loadAll();
+    _loadBulkEntries();
+  }
+
+  Future<void> _loadBulkEntries() async {
+    setState(() => _loadingEntries = true);
+    try {
+      final res = await ref.read(dioProvider).get('/v1/finance/bulk-entries');
+      if (mounted && res.data is List) {
+        setState(() {
+          _bulkEntries = List<Map<String, dynamic>>.from(
+            (res.data as List).map((e) => Map<String, dynamic>.from(e as Map)),
+          );
+          _loadingEntries = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingEntries = false);
+    }
+  }
+
+  Future<void> _showEditBatchDialog(Map<String, dynamic> entry) async {
+    final loc = AppLocalizations.of(context);
+    final isExpense = entry['type'] == 'expense';
+    final dateCtrl = TextEditingController(text: (entry['date'] ?? '').toString());
+    String selectedCat = (entry['categoryOrSource'] ?? '').toString();
+    String selectedParty = (entry['party'] ?? '').toString();
+    final notesCtrl = TextEditingController(text: (entry['notes'] ?? '').toString());
+
+    final catOpts = isExpense
+        ? List<String>.from(getActivityTypesList(_settingsItems))
+        : _settingsItems
+            .where((i) => i['section'] == 'income' && i['fieldKey'] == 'source')
+            .map((i) => (i['value'] ?? '').toString())
+            .where((v) => v.isNotEmpty)
+            .toList();
+    if (selectedCat.isNotEmpty && !catOpts.contains(selectedCat)) {
+      catOpts.insert(0, selectedCat);
+    }
+
+    final partySection = isExpense ? 'expenses' : 'income';
+    final partyField = isExpense ? 'bought_from' : 'received_from';
+    final partyOpts = _settingsItems
+        .where((i) => i['section'] == partySection && i['fieldKey'] == partyField)
+        .map((i) => (i['value'] ?? '').toString())
+        .where((v) => v.isNotEmpty)
+        .toList();
+    if (selectedParty.isNotEmpty && !partyOpts.contains(selectedParty)) {
+      partyOpts.insert(0, selectedParty);
+    }
+
+    final rawItems = (entry['items'] as List? ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    final itemCtrls = rawItems
+        .map((it) => TextEditingController(text: '${it['amount'] ?? 0}'))
+        .toList();
+    final initTotal = rawItems.fold<double>(
+      0,
+      (s, it) => s + (double.tryParse('${it['amount'] ?? 0}') ?? 0),
+    );
+    final totalCtrl = TextEditingController(text: initTotal.toStringAsFixed(2));
+    String? dialogError;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(loc.tr('cf_edit_entry')),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: dateCtrl,
+                  decoration: InputDecoration(
+                    labelText: loc.tr('date'),
+                    suffixIcon: const Icon(Icons.calendar_today, size: 16),
+                  ),
+                  onTap: () async {
+                    final initial = DateTime.tryParse(dateCtrl.text) ?? DateTime.now();
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: initial,
+                      firstDate: DateTime(2000),
+                      lastDate: DateTime(2100),
+                    );
+                    if (picked != null) {
+                      setDialogState(() {
+                        dateCtrl.text = picked.toIso8601String().substring(0, 10);
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: totalCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: '${loc.tr('cf_total_amount')} *'),
+                  onChanged: (val) {
+                    final total = (double.tryParse(val.trim()) ?? 0).clamp(0.0, double.infinity);
+                    if (itemCtrls.isEmpty) return;
+                    final n = itemCtrls.length;
+                    setDialogState(() {
+                      dialogError = null;
+                      if (!isExpense) {
+                        double remaining = (total * 100).round() / 100.0;
+                        for (int i = 0; i < n; i++) {
+                          final take = remaining > 0 ? remaining : 0.0;
+                          itemCtrls[i].text = take.toStringAsFixed(2);
+                          remaining = 0;
+                        }
+                      } else {
+                        final base = ((total / n) * 100).floor() / 100;
+                        final rem = ((total - base * n) * 100).round() / 100;
+                        for (int i = 0; i < n; i++) {
+                          final share = i == n - 1 ? base + rem : base;
+                          itemCtrls[i].text = share.toStringAsFixed(2);
+                        }
+                      }
+                    });
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: catOpts.contains(selectedCat) ? selectedCat : null,
+                  isExpanded: true,
+                  decoration: InputDecoration(labelText: isExpense ? loc.tr('category') : 'Source'),
+                  items: catOpts
+                      .map((o) => DropdownMenuItem(value: o, child: Text(o)))
+                      .toList(),
+                  onChanged: (v) => setDialogState(() => selectedCat = v ?? ''),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: partyOpts.contains(selectedParty) ? selectedParty : null,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: isExpense ? loc.tr('cf_bought_from') : loc.tr('cf_received_from'),
+                  ),
+                  items: partyOpts
+                      .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                      .toList(),
+                  onChanged: (v) => setDialogState(() => selectedParty = v ?? ''),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: InputDecoration(labelText: loc.tr('map_notes')),
+                ),
+                const SizedBox(height: 12),
+                ...List.generate(rawItems.length, (i) {
+                  final it = rawItems[i];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: TextField(
+                      controller: itemCtrls[i],
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setDialogState(() => dialogError = null),
+                      decoration: InputDecoration(
+                        labelText: '${it['plotName']} · ${it['farmName']} (₹)',
+                        isDense: true,
+                      ),
+                    ),
+                  );
+                }),
+                if (dialogError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      dialogError!,
+                      style: const TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () {
+                final targetTotal = ((double.tryParse(totalCtrl.text.trim()) ?? 0) * 100).round() / 100.0;
+                final sum = itemCtrls.fold<double>(
+                  0,
+                  (s, c) => s + ((double.tryParse(c.text.trim()) ?? 0) * 100).round() / 100.0,
+                );
+                final diff = ((sum - targetTotal) * 100).round() / 100.0;
+                if (diff > 0) {
+                  setDialogState(() => dialogError = 'Split items exceed Total Amount by ₹${diff.toStringAsFixed(2)}.');
+                  return;
+                }
+                if (diff < 0) {
+                  setDialogState(() => dialogError = '₹${(-diff).toStringAsFixed(2)} is unallocated. Adjust items or Total Amount.');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: Text(loc.tr('cf_save_changes')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true) {
+      try {
+        await ref.read(dioProvider).put('/v1/finance/bulk-entries/${entry['batchId']}', data: {
+          'type': entry['type'],
+          'date': dateCtrl.text.trim(),
+          'categoryOrSource': selectedCat,
+          'party': selectedParty,
+          'notes': notesCtrl.text.trim(),
+          'items': List.generate(rawItems.length, (i) => {
+                'id': rawItems[i]['id'],
+                'amount': double.tryParse(itemCtrls[i].text.trim()) ?? 0,
+              }),
+        });
+        if (mounted) {
+          await _loadBulkEntries();
+          await _loadAll();
+        }
+      } catch (_) {}
+    }
+    dateCtrl.dispose();
+    totalCtrl.dispose();
+    notesCtrl.dispose();
+    for (final c in itemCtrls) {
+      c.dispose();
+    }
+  }
+
+  Future<void> _deleteBatch(Map<String, dynamic> entry) async {
+    final loc = AppLocalizations.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete'),
+        content: Text(loc.tr('cf_delete_confirm')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      try {
+        await ref.read(dioProvider).delete(
+          '/v1/finance/bulk-entries/${entry['batchId']}',
+          queryParameters: {'type': entry['type']},
+        );
+        if (mounted) {
+          await _loadBulkEntries();
+          await _loadAll();
+        }
+      } catch (_) {}
+    }
   }
 
   @override
@@ -343,22 +605,40 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
       }
     }
 
-    while (activeCount > 0) {
-      final evenShare = ((remaining / activeCount) * 100).floor() / 100.0;
-      bool cappedAny = false;
+    if (_entryType == 'income') {
+      // Sequential (waterfall) settlement: complete each selected harvest round's balance in order
       for (int i = 0; i < n; i++) {
         if (fixed[i]) continue;
         final cap = targets[i]['maxAmount'] as double?;
-        if (cap != null && cap <= evenShare) {
-          final clamped = cap < 0 ? 0.0 : ((cap * 100).round() / 100.0);
-          shares[i] = clamped;
+        if (cap != null) {
+          final clampedCap = cap < 0 ? 0.0 : ((cap * 100).round() / 100.0);
+          final take = remaining > 0
+              ? (remaining < clampedCap ? remaining : clampedCap)
+              : 0.0;
+          shares[i] = (take * 100).round() / 100.0;
           fixed[i] = true;
-          remaining = ((remaining - clamped) * 100).round() / 100.0;
+          remaining = ((remaining - shares[i]) * 100).round() / 100.0;
           activeCount--;
-          cappedAny = true;
         }
       }
-      if (!cappedAny) break;
+    } else {
+      while (activeCount > 0) {
+        final evenShare = ((remaining / activeCount) * 100).floor() / 100.0;
+        bool cappedAny = false;
+        for (int i = 0; i < n; i++) {
+          if (fixed[i]) continue;
+          final cap = targets[i]['maxAmount'] as double?;
+          if (cap != null && cap <= evenShare) {
+            final clamped = cap < 0 ? 0.0 : ((cap * 100).round() / 100.0);
+            shares[i] = clamped;
+            fixed[i] = true;
+            remaining = ((remaining - clamped) * 100).round() / 100.0;
+            activeCount--;
+            cappedAny = true;
+          }
+        }
+        if (!cappedAny) break;
+      }
     }
 
     if (activeCount > 0) {
@@ -534,6 +814,7 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
         _submitting = false;
       });
       await _loadAll();
+      await _loadBulkEntries();
     } catch (_) {
       if (mounted) {
         setState(() => _submitting = false);
@@ -834,6 +1115,90 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                           ? loc.tr('cf_distribute_expense')
                           : loc.tr('cf_distribute_income'))),
                 ),
+                const SizedBox(height: 24),
+                Text(
+                  loc.tr('cf_history_title'),
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: Text(loc.tr('cf_all_types')),
+                      selected: _historyFilter == 'all',
+                      onSelected: (_) => setState(() => _historyFilter = 'all'),
+                    ),
+                    ChoiceChip(
+                      label: Text(loc.tr('expenses')),
+                      selected: _historyFilter == 'expense',
+                      onSelected: (_) => setState(() => _historyFilter = 'expense'),
+                    ),
+                    ChoiceChip(
+                      label: Text(loc.tr('income')),
+                      selected: _historyFilter == 'income',
+                      onSelected: (_) => setState(() => _historyFilter = 'income'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (_loadingEntries)
+                  const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()))
+                else ...() {
+                  final entries = _historyFilter == 'all'
+                      ? _bulkEntries
+                      : _bulkEntries.where((e) => e['type'] == _historyFilter).toList();
+                  if (entries.isEmpty) {
+                    return [
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(loc.tr('cf_no_entries'), style: const TextStyle(color: Colors.grey)),
+                      ),
+                    ];
+                  }
+                  return entries.map((entry) {
+                    final isIncome = entry['type'] == 'income';
+                    final totalAmt = num.tryParse('${entry['totalAmount'] ?? 0}') ?? 0;
+                    final items = (entry['items'] as List? ?? []);
+                    return Card(
+                      child: ExpansionTile(
+                        title: Text(
+                          '${formatInr(totalAmt)} · ${entry['categoryOrSource'] ?? ''}',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        ),
+                        subtitle: Text(
+                          '${isIncome ? loc.tr('income') : loc.tr('expenses')} · ${entry['date'] ?? ''} · ${entry['itemCount'] ?? 0} item(s)',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.edit_outlined, size: 19),
+                              onPressed: () => _showEditBatchDialog(entry),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 19, color: Colors.redAccent),
+                              onPressed: () => _deleteBatch(entry),
+                            ),
+                          ],
+                        ),
+                        children: items.map((raw) {
+                          final it = Map<String, dynamic>.from(raw as Map);
+                          return ListTile(
+                            dense: true,
+                            title: Text('${it['plotName']} · ${it['farmName']}'),
+                            trailing: Text(
+                              formatInr(num.tryParse('${it['amount'] ?? 0}')),
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    );
+                  }).toList();
+                }(),
+                const SizedBox(height: 24),
               ],
             ),
     );
