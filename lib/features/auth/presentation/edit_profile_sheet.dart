@@ -284,7 +284,7 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet> {
 
     return Padding(
       padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
+        bottom: MediaQuery.of(context).viewInsets.bottom + MediaQuery.of(context).viewPadding.bottom + 12,
         top: 24,
         left: 20,
         right: 20,

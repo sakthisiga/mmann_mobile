@@ -15,18 +15,14 @@ class AuthApiService {
   AuthApiService(this._dio);
 
   Future<CheckMobileResult> checkMobile(String mobile) async {
-    try {
-      final response = await _dio.get(
-        ApiEndpoints.checkMobile,
-        queryParameters: {'mobile': mobile},
-      );
-      if (response.statusCode == 200 && response.data is Map) {
-        return CheckMobileResult.fromJson(response.data as Map<String, dynamic>);
-      }
-      return CheckMobileResult(exists: false, mobile: mobile, hasPin: false);
-    } catch (_) {
-      return CheckMobileResult(exists: false, mobile: mobile, hasPin: false);
+    final response = await _dio.get(
+      ApiEndpoints.checkMobile,
+      queryParameters: {'mobile': mobile},
+    );
+    if (response.statusCode == 200 && response.data is Map) {
+      return CheckMobileResult.fromJson(response.data as Map<String, dynamic>);
     }
+    return CheckMobileResult(exists: false, mobile: mobile, hasPin: false);
   }
 
   Future<AuthResponse> loginWithPin({

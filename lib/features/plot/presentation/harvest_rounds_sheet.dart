@@ -403,7 +403,12 @@ class _HarvestRoundsSheetState extends ConsumerState<HarvestRoundsSheet> {
               return false;
             },
             child: ListView(
-              padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.of(context).viewInsets.bottom + 24),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                MediaQuery.of(context).viewInsets.bottom + MediaQuery.of(context).viewPadding.bottom + 24,
+              ),
               children: [
                 // Form
                 Row(

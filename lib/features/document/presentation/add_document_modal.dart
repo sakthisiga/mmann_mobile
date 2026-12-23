@@ -376,7 +376,7 @@ class _AddDocumentModalState extends ConsumerState<AddDocumentModal> {
         left: 20,
         right: 20,
         top: 16,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+        bottom: MediaQuery.of(context).viewInsets.bottom + MediaQuery.of(context).viewPadding.bottom + 24,
       ),
       child: SingleChildScrollView(
         child: Form(
