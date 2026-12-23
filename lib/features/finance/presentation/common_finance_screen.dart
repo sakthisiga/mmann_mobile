@@ -72,7 +72,8 @@ class _SelectablePlotOnly {
 }
 
 class CommonFinanceScreen extends ConsumerStatefulWidget {
-  const CommonFinanceScreen({super.key});
+  final String initialEntryType;
+  const CommonFinanceScreen({super.key, this.initialEntryType = 'expense'});
 
   @override
   ConsumerState<CommonFinanceScreen> createState() => _CommonFinanceScreenState();
@@ -81,7 +82,7 @@ class CommonFinanceScreen extends ConsumerStatefulWidget {
 class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
   bool _loading = true;
   bool _submitting = false;
-  String _entryType = 'expense';
+  late String _entryType = widget.initialEntryType;
   String _selectedCrop = 'ALL';
   String _date = DateTime.now().toIso8601String().substring(0, 10);
   String _selectedCatOrSource = '';
@@ -94,11 +95,11 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
   final Map<String, double> _manualOverrides = {};
   List<_SelectableCropNode> _nodes = [];
   List<_SelectablePlotOnly> _plotOnlyItems = [];
+  List<_SelectableRound> _allRounds = [];
   List<Map<String, dynamic>> _settingsItems = [];
   List<Map<String, dynamic>> _bulkEntries = [];
   String _historyRoundFilter = 'ALL';
-  int _historyPage = 1;
-  static const int _historyPageSize = 5;
+  int _historyVisible = 20;
   bool _loadingEntries = false;
 
   @override
@@ -161,6 +162,21 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
     final itemCtrls = rawItems
         .map((it) => TextEditingController(text: '${it['amount'] ?? 0}'))
         .toList();
+    final List<double?> itemMaxCaps = rawItems.map((it) {
+      if (isExpense) return null;
+      final plotId = (it['plotId'] ?? '').toString();
+      final src = (it['categoryOrSource'] ?? '').toString();
+      final orig = ((double.tryParse('${it['amount'] ?? 0}') ?? 0) * 100).round() / 100.0;
+      for (final r in _allRounds) {
+        if (r.plotId == plotId) {
+          final token = '${r.cropName} — ${r.roundLabel}';
+          if (src.contains(token) || src.contains(r.roundLabel)) {
+            return (((r.balanceAmount < 0 ? 0.0 : r.balanceAmount) + orig) * 100).round() / 100.0;
+          }
+        }
+      }
+      return null;
+    }).toList();
     final initTotal = rawItems.fold<double>(
       0,
       (s, it) => s + (double.tryParse('${it['amount'] ?? 0}') ?? 0),
@@ -212,9 +228,16 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                       if (!isExpense) {
                         double remaining = (total * 100).round() / 100.0;
                         for (int i = 0; i < n; i++) {
-                          final take = remaining > 0 ? remaining : 0.0;
-                          itemCtrls[i].text = take.toStringAsFixed(2);
-                          remaining = 0;
+                          final cap = itemMaxCaps[i];
+                          final double take;
+                          if (cap != null) {
+                            take = remaining > 0 ? (remaining < cap ? remaining : cap) : 0.0;
+                          } else {
+                            take = remaining > 0 ? remaining : 0.0;
+                          }
+                          final roundedTake = (take * 100).round() / 100.0;
+                          itemCtrls[i].text = roundedTake.toStringAsFixed(2);
+                          remaining = ((remaining - roundedTake) * 100).round() / 100.0;
                         }
                       } else {
                         final base = ((total / n) * 100).floor() / 100;
@@ -255,21 +278,115 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                   decoration: InputDecoration(labelText: loc.tr('map_notes')),
                 ),
                 const SizedBox(height: 12),
-                ...List.generate(rawItems.length, (i) {
-                  final it = rawItems[i];
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: TextField(
-                      controller: itemCtrls[i],
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      onChanged: (_) => setDialogState(() => dialogError = null),
-                      decoration: InputDecoration(
-                        labelText: '${it['plotName']} · ${it['farmName']} (₹)',
-                        isDense: true,
-                      ),
-                    ),
+                ...() {
+                  final groupedIndices = <String, List<int>>{};
+                  for (int i = 0; i < rawItems.length; i++) {
+                    final fName = (rawItems[i]['farmName'] ?? 'Farm').toString();
+                    groupedIndices.putIfAbsent(fName, () => []).add(i);
+                  }
+                  final widgets = <Widget>[];
+                  groupedIndices.forEach((farmName, idxs) {
+                    if (idxs.length > 1) {
+                      final fTotal = idxs.fold<double>(
+                        0,
+                        (s, idx) => s + (double.tryParse(itemCtrls[idx].text.trim()) ?? 0),
+                      );
+                      widgets.add(
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6, bottom: 4),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('$farmName (${idxs.length})',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                              Text(formatInr(fTotal),
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+                    for (final i in idxs) {
+                      final it = rawItems[i];
+                      final cap = itemMaxCaps[i];
+                      widgets.add(
+                        Padding(
+                          padding: EdgeInsets.only(bottom: 8, left: idxs.length > 1 ? 12 : 0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              TextField(
+                                controller: itemCtrls[i],
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                onChanged: (val) {
+                                  if (cap != null) {
+                                    final parsed = double.tryParse(val.trim()) ?? 0;
+                                    if (parsed > cap) {
+                                      itemCtrls[i].text = cap.toStringAsFixed(2);
+                                      itemCtrls[i].selection = TextSelection.fromPosition(
+                                        TextPosition(offset: itemCtrls[i].text.length),
+                                      );
+                                    }
+                                  }
+                                  setDialogState(() => dialogError = null);
+                                },
+                                decoration: InputDecoration(
+                                  labelText: idxs.length > 1
+                                      ? '${it['plotName']} (₹)'
+                                      : '${it['plotName']} · $farmName (₹)',
+                                  isDense: true,
+                                ),
+                              ),
+                              if (!isExpense && cap != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2, left: 4),
+                                  child: Text.rich(
+                                    TextSpan(
+                                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700),
+                                      children: [
+                                        const TextSpan(
+                                          text: 'Max Balance: ',
+                                          style: TextStyle(color: Color(0xFFB45309)),
+                                        ),
+                                        TextSpan(
+                                          text: formatInr(cap),
+                                          style: const TextStyle(color: Color(0xFF1423C8)),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+                  });
+                  return widgets;
+                }(),
+                ...() {
+                  final targetTotal = ((double.tryParse(totalCtrl.text.trim()) ?? 0) * 100).round() / 100.0;
+                  final sum = itemCtrls.fold<double>(
+                    0,
+                    (s, c) => s + ((double.tryParse(c.text.trim()) ?? 0) * 100).round() / 100.0,
                   );
-                }),
+                  final unalloc = ((targetTotal - sum) * 100).round() / 100.0;
+                  if (unalloc > 0 && sum > 0) {
+                    return <Widget>[
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: () => setDialogState(() {
+                            totalCtrl.text = sum.toStringAsFixed(2);
+                            dialogError = null;
+                          }),
+                          child: Text('${loc.tr('cf_set_total_to')} ${formatInr(sum)}'),
+                        ),
+                      ),
+                    ];
+                  }
+                  return <Widget>[];
+                }(),
                 if (dialogError != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
@@ -426,6 +543,7 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
       }
 
       final Map<String, List<_SelectableRound>> roundsByCycle = {};
+      final List<_SelectableRound> allRoundsFlat = [];
       for (final cyc in allCycles) {
         final cid = cyc['id'].toString();
         final pid = cyc['plotId'].toString();
@@ -460,7 +578,9 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                 saleAmount: saleAmt,
                 balanceAmount: balAmt,
               );
-            }).where((r) => r.balanceAmount > 0).toList();
+            }).toList();
+            allRoundsFlat.addAll(roundsByCycle[cid]!);
+            roundsByCycle[cid] = roundsByCycle[cid]!.where((r) => r.balanceAmount > 0).toList();
           }
         } catch (_) {}
       }
@@ -519,6 +639,7 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
         setState(() {
           _nodes = builtNodes;
           _plotOnlyItems = builtPlots;
+          _allRounds = allRoundsFlat;
           _settingsItems = settings;
           _loading = false;
         });
@@ -846,7 +967,15 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
       appBar: AppBar(title: Text(loc.tr('common_finance'))),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
+          : NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                if (n.metrics.pixels >= n.metrics.maxScrollExtent - 100 &&
+                    _historyVisible < _bulkEntries.length) {
+                  setState(() => _historyVisible += 20);
+                }
+                return false;
+              },
+              child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 SegmentedButton<String>(
@@ -857,7 +986,10 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                   selected: {_entryType},
                   onSelectionChanged: (s) => setState(() {
                     _entryType = s.first;
+                    _historyRoundFilter = 'ALL';
+                    _historyVisible = 20;
                     _selectedKeys.clear();
+                    _manualOverrides.clear();
                     _selectedCatOrSource = '';
                     _selectedParty = '';
                   }),
@@ -969,7 +1101,19 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                         Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: ChoiceChip(
-                            label: Text(loc.tr('cf_all_crops')),
+                            label: Text(
+                              loc.tr('cf_all_crops'),
+                              style: TextStyle(
+                                color: _selectedCrop == 'ALL'
+                                    ? Colors.white
+                                    : (Theme.of(context).brightness == Brightness.dark
+                                        ? const Color(0xFFF4F5F7)
+                                        : const Color(0xFF0D0E12)),
+                                fontWeight: _selectedCrop == 'ALL'
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
+                            ),
                             selected: _selectedCrop == 'ALL',
                             onSelected: (_) => setState(() => _selectedCrop = 'ALL'),
                           ),
@@ -978,7 +1122,19 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                           Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: ChoiceChip(
-                              label: Text(c),
+                              label: Text(
+                                c,
+                                style: TextStyle(
+                                  color: _selectedCrop == c
+                                      ? Colors.white
+                                      : (Theme.of(context).brightness == Brightness.dark
+                                          ? const Color(0xFFF4F5F7)
+                                          : const Color(0xFF0D0E12)),
+                                  fontWeight: _selectedCrop == c
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
+                              ),
                               selected: _selectedCrop == c,
                               onSelected: (_) => setState(() => _selectedCrop = c),
                             ),
@@ -1045,17 +1201,50 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                             }),
                             title: Text('${r.roundLabel} · ${r.harvestDate}',
                                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                            subtitle: Text(
-                              (r.saleAmount > 0 || r.balanceAmount > 0)
-                                  ? '${r.qtyUnit} · Balance: ₹${r.balanceAmount.toStringAsFixed(0)}'
-                                  : r.qtyUnit,
-                              style: const TextStyle(fontSize: 11),
-                            ),
+                            subtitle: (r.saleAmount > 0 || r.balanceAmount > 0)
+                                ? Text.rich(
+                                    TextSpan(
+                                      style: const TextStyle(fontSize: 11.5),
+                                      children: [
+                                        TextSpan(
+                                          text: '${r.qtyUnit} · ',
+                                          style: const TextStyle(color: Color(0xFF6B7280)),
+                                        ),
+                                        const TextSpan(
+                                          text: 'Balance: ',
+                                          style: TextStyle(
+                                            color: Color(0xFFD97706),
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        TextSpan(
+                                          text: formatInr(r.balanceAmount),
+                                          style: const TextStyle(
+                                            color: Color(0xFF1423C8),
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : Text(
+                                    r.qtyUnit,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: Color(0xFF6B7280),
+                                    ),
+                                  ),
                             secondary: (rChecked && amt > 0)
                                 ? ActionChip(
+                                    backgroundColor: const Color(0xFFEBF3FD),
+                                    side: const BorderSide(color: Color(0xFFC5E2FA)),
                                     label: Text(
                                       '₹${(allocMap[r.key] ?? 0).toStringAsFixed(2)} ✎',
-                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF1423C8),
+                                      ),
                                     ),
                                     onPressed: () => _adjustAllocation(
                                       r.key,
@@ -1127,7 +1316,7 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                 const SizedBox(height: 24),
                 Text(
                   '${_entryType == 'income' ? loc.tr('income') : loc.tr('expenses')} · ${loc.tr('cf_history_title')}',
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                 ),
                 if (_entryType == 'income') ...() {
                   final roundSet = <String>{};
@@ -1156,7 +1345,7 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                       ],
                       onChanged: (v) => setState(() {
                         _historyRoundFilter = v ?? 'ALL';
-                        _historyPage = 1;
+                        _historyVisible = 20;
                       }),
                     ),
                   ];
@@ -1183,10 +1372,8 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                       ),
                     ];
                   }
-                  final totalPages = (entries.length / _historyPageSize).ceil().clamp(1, 999999);
-                  final safePage = _historyPage.clamp(1, totalPages);
-                  final start = (safePage - 1) * _historyPageSize;
-                  final paged = entries.skip(start).take(_historyPageSize).toList();
+                  final hasMore = entries.length > _historyVisible;
+                  final paged = entries.take(_historyVisible).toList();
                   return <Widget>[
                     ...paged.map((entry) {
                       final isIncome = entry['type'] == 'income';
@@ -1294,33 +1481,22 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                         ),
                       );
                     }),
-                    if (totalPages > 1)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: safePage > 1 ? () => setState(() => _historyPage = safePage - 1) : null,
-                              icon: const Icon(Icons.chevron_left, size: 18),
-                              label: const Text('Prev'),
-                            ),
-                            Text(
-                              'Page $safePage / $totalPages (${entries.length})',
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: safePage < totalPages ? () => setState(() => _historyPage = safePage + 1) : null,
-                              icon: const Icon(Icons.chevron_right, size: 18),
-                              label: const Text('Next'),
-                            ),
-                          ],
+                    if (hasMore)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Center(
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
                         ),
                       ),
                   ];
                 }(),
                 const SizedBox(height: 24),
               ],
+            ),
             ),
     );
   }

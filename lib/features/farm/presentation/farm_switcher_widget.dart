@@ -133,15 +133,12 @@ class FarmSwitcherWidget extends ConsumerWidget {
                           itemBuilder: (context, index) {
                           final farm = farms[index];
                           final isSelected = activeFarm?.id == farm.id;
-                          const palette = <Color>[
-                            Color(0xFF059669), // Emerald Paddy
-                            Color(0xFF4F46E5), // Indigo River
-                            Color(0xFFD97706), // Amber Harvest
-                            Color(0xFFE11D48), // Rose Coral
-                            Color(0xFF7C3AED), // Violet Millet
-                            Color(0xFF0891B2), // Cyan Canal
-                          ];
-                          final cardAccent = palette[index % palette.length];
+                          final primary = isDark
+                              ? AppColors.darkPrimary
+                              : AppColors.lightPrimary;
+                          final softBg = isDark
+                              ? AppColors.darkPrimarySoft
+                              : AppColors.lightPrimarySoft;
 
                           return InkWell(
                             onTap: () {
@@ -152,26 +149,20 @@ class FarmSwitcherWidget extends ConsumerWidget {
                             },
                             borderRadius: BorderRadius.circular(18),
                             child: Container(
-                              padding: const EdgeInsets.all(16),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 14),
                               decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: isDark
-                                      ? [
-                                          cardAccent.withValues(alpha: isSelected ? 0.24 : 0.14),
-                                          AppColors.darkSurface,
-                                        ]
-                                      : [
-                                          cardAccent.withValues(alpha: isSelected ? 0.16 : 0.08),
-                                          AppColors.white,
-                                        ],
-                                ),
+                                color: isDark
+                                    ? AppColors.darkSurface
+                                    : AppColors.white,
                                 borderRadius: BorderRadius.circular(18),
                                 border: Border.all(
-                                  color: cardAccent.withValues(
-                                      alpha: isSelected ? 0.85 : 0.35),
-                                  width: isSelected ? 2 : 1.2,
+                                  color: isSelected
+                                      ? primary
+                                      : (isDark
+                                          ? AppColors.darkCardBorder
+                                          : AppColors.lightCardBorder),
+                                  width: isSelected ? 1.6 : 1,
                                 ),
                               ),
                               child: Row(
@@ -180,21 +171,20 @@ class FarmSwitcherWidget extends ConsumerWidget {
                                     width: 40,
                                     height: 40,
                                     decoration: BoxDecoration(
-                                      color: cardAccent.withValues(
-                                          alpha: isSelected ? 0.9 : 0.18),
+                                      color: isSelected ? primary : softBg,
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                     child: Center(
                                       child: Icon(
                                         Icons.agriculture_rounded,
-                                        size: 22,
+                                        size: 20,
                                         color: isSelected
                                             ? Colors.white
-                                            : cardAccent,
+                                            : primary,
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 14),
+                                  const SizedBox(width: 12),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
@@ -208,8 +198,8 @@ class FarmSwitcherWidget extends ConsumerWidget {
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w600,
                                                   color: isDark
                                                       ? AppColors.darkTextPrimary
                                                       : AppColors.lightTextPrimary,
@@ -224,29 +214,27 @@ class FarmSwitcherWidget extends ConsumerWidget {
                                                         horizontal: 8,
                                                         vertical: 2),
                                                 decoration: BoxDecoration(
-                                                  color: AppColors.lightAccentMint
-                                                      .withValues(alpha: 0.2),
+                                                  color: softBg,
                                                   borderRadius:
                                                       BorderRadius.circular(8),
                                                 ),
                                                 child: Text(
                                                   loc.tr('primary'),
-                                                  style: const TextStyle(
-                                                    fontSize: 9,
-                                                    fontWeight: FontWeight.w800,
-                                                    color: AppColors
-                                                        .lightAccentMint,
+                                                  style: TextStyle(
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: primary,
                                                   ),
                                                 ),
                                               ),
                                             ],
                                           ],
                                         ),
-                                        const SizedBox(height: 4),
+                                        const SizedBox(height: 3),
                                         Text(
                                           '${farm.enteredArea != null ? "${farm.enteredArea} ${loc.translateUnit(farm.enteredUnit)}" : ""} · ${farm.district ?? loc.tr("south_india")}',
                                           style: TextStyle(
-                                            fontSize: 13,
+                                            fontSize: 12.5,
                                             color: isDark
                                                 ? AppColors.darkTextSecondary
                                                 : AppColors.lightTextSecondary,
@@ -255,58 +243,36 @@ class FarmSwitcherWidget extends ConsumerWidget {
                                       ],
                                     ),
                                   ),
-                                  InkWell(
-                                    onTap: () {
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () {
                                       Navigator.of(context).pop();
                                       AddFarmModal.show(context, farmToEdit: farm);
                                     },
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(8),
-                                      decoration: BoxDecoration(
-                                        color: cardAccent.withValues(alpha: 0.14),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Icon(
-                                        Icons.edit_outlined,
-                                        size: 18,
-                                        color: cardAccent,
-                                      ),
+                                    icon: Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                      color: isDark
+                                          ? AppColors.darkTextSecondary
+                                          : AppColors.lightTextSecondary,
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  InkWell(
-                                    onTap: () => _confirmDeleteFarm(
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => _confirmDeleteFarm(
                                         context, ref, farm.id, farm.name, loc),
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(8),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.lightAccentCoral
-                                            .withValues(alpha: 0.15),
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color: AppColors.lightAccentCoral
-                                              .withValues(alpha: 0.4),
-                                        ),
-                                      ),
-                                      child: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 18,
-                                        color: AppColors.lightAccentCoral,
-                                      ),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 18,
+                                      color: AppColors.lightAccentCoral,
                                     ),
                                   ),
-                                  if (isSelected) ...[
-                                    const SizedBox(width: 8),
+                                  if (isSelected)
                                     Icon(
                                       Icons.check_circle_rounded,
-                                      color: isDark
-                                          ? AppColors.darkAccentCoral
-                                          : AppColors.lightPrimary,
-                                      size: 22,
+                                      color: primary,
+                                      size: 20,
                                     ),
-                                  ],
                                 ],
                               ),
                             ),

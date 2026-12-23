@@ -243,7 +243,13 @@ class _PortfolioAnalyticsWidgetState
               Text('${loc.tr('pa_years')}:',
                   style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
               FilterChip(
-                label: Text(loc.tr('pa_all_years'), style: const TextStyle(fontSize: 11)),
+                label: Text(
+                  loc.tr('pa_all_years'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: _selectedYears.isEmpty ? Colors.white : null,
+                  ),
+                ),
                 selected: _selectedYears.isEmpty,
                 onSelected: (_) => setState(() => _selectedYears.clear()),
                 visualDensity: VisualDensity.compact,
@@ -251,7 +257,13 @@ class _PortfolioAnalyticsWidgetState
               ...availableYears.map((yr) {
                 final selected = _selectedYears.contains(yr);
                 return FilterChip(
-                  label: Text(yr, style: const TextStyle(fontSize: 11)),
+                  label: Text(
+                    yr,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: selected ? Colors.white : null,
+                    ),
+                  ),
                   selected: selected,
                   onSelected: (val) => setState(() {
                     if (val) {
@@ -271,47 +283,63 @@ class _PortfolioAnalyticsWidgetState
           spacing: 8,
           runSpacing: 8,
           children: [
-            _kpi(loc.tr('pa_harvest_value'), formatInr(totalHarv), Colors.indigo),
-            _kpi(loc.tr('pa_total_income'), formatInr(totalInc), Colors.teal),
-            _kpi(loc.tr('pa_total_expenses'), formatInr(totalExp), Colors.amber),
-            _kpi(loc.tr('pa_net_profit'), formatInr(net), net >= 0 ? Colors.green : Colors.red),
-            _kpi(loc.tr('pa_activity_hours'), '${formatNum1(totalHrs)} hrs', Colors.cyan),
+            _kpi(loc.tr('pa_harvest_value'), formatInr(totalHarv), const Color(0xFF1423C8)),
+            _kpi(loc.tr('pa_total_income'), formatInr(totalInc), const Color(0xFF0F9D58)),
+            _kpi(loc.tr('pa_total_expenses'), formatInr(totalExp), const Color(0xFF6B7280)),
+            _kpi(loc.tr('pa_net_profit'), formatInr(net), net >= 0 ? const Color(0xFF1423C8) : const Color(0xFFDC2626)),
+            _kpi(loc.tr('pa_activity_hours'), '${formatNum1(totalHrs)} hrs', const Color(0xFF0D0E12)),
           ],
         ),
         const SizedBox(height: 14),
         Card(
+          margin: EdgeInsets.zero,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(loc.tr('harvest_sale_vs_received'), style: const TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 10),
+                Text(
+                  loc.tr('harvest_sale_vs_received'),
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                ),
+                const SizedBox(height: 12),
                 if (totalHarv <= 0)
                   const Text('-', style: TextStyle(color: Colors.grey))
                 else ...[
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(loc.tr('pa_harvest_value'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                      Text(formatInr(totalHarv), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      Text(loc.tr('pa_harvest_value'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF6B7280))),
+                      Text(formatInr(totalHarv), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  const LinearProgressIndicator(value: 1.0, color: Color(0xFF7366FF), minHeight: 7),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: const LinearProgressIndicator(
+                      value: 1.0,
+                      color: Color(0xFF1423C8),
+                      backgroundColor: Color(0xFFEBF3FD),
+                      minHeight: 8,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(loc.tr('pa_received_lbl'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                      Text(formatInr(totalHarvReceived), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      Text(loc.tr('pa_received_lbl'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF6B7280))),
+                      Text(formatInr(totalHarvReceived), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  LinearProgressIndicator(
-                    value: (totalHarvReceived / totalHarv).clamp(0.0, 1.0),
-                    color: Colors.teal,
-                    minHeight: 7,
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: (totalHarvReceived / totalHarv).clamp(0.0, 1.0),
+                      color: const Color(0xFF0D0E12),
+                      backgroundColor: const Color(0xFFD6E8FA),
+                      minHeight: 8,
+                    ),
                   ),
                 ],
               ],

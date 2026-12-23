@@ -9,14 +9,25 @@ import '../../../core/utils/formatters.dart';
 import '../../document/data/document_model.dart';
 import '../../document/presentation/add_document_modal.dart';
 import '../../document/state/document_notifier.dart';
+import 'crop_cycles_screen.dart';
+import 'plot_summary_charts.dart';
 import '../data/plot_model.dart';
 
 class PlotDetailSheet extends ConsumerStatefulWidget {
   final PlotModel plot;
+  final int initialTabIndex;
 
-  const PlotDetailSheet({super.key, required this.plot});
+  const PlotDetailSheet({
+    super.key,
+    required this.plot,
+    this.initialTabIndex = 0,
+  });
 
-  static Future<void> show(BuildContext context, PlotModel plot) {
+  static Future<void> show(
+    BuildContext context,
+    PlotModel plot, {
+    int initialTabIndex = 0,
+  }) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -27,7 +38,7 @@ class PlotDetailSheet extends ConsumerStatefulWidget {
       ),
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.9,
-        child: PlotDetailSheet(plot: plot),
+        child: PlotDetailSheet(plot: plot, initialTabIndex: initialTabIndex),
       ),
     );
   }
@@ -44,10 +55,14 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
   List<Map<String, dynamic>> _expenses = [];
   List<Map<String, dynamic>> _incomes = [];
   List<Map<String, dynamic>> _autocompleteSettings = [];
+  List<Map<String, dynamic>> _cropCycles = [];
+  List<Map<String, dynamic>> _farmLinks = [];
   DateTime _calendarMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
   String? _selectedCalendarDate;
   String _calendarFilter = 'all';
-  int _irrPage = 1;
+  int _activityVisible = 20;
+  int _expenseVisible = 20;
+  int _incomeVisible = 20;
 
   static const Map<String, Color> _defaultCalendarColors = {
     'irrigation': Color(0xFF06B6D4),
@@ -61,10 +76,47 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 6, vsync: this);
+    _tabController = TabController(
+      length: 7,
+      vsync: this,
+      initialIndex: widget.initialTabIndex.clamp(0, 6),
+    );
     _loadLocalLogs();
     _loadAutocompleteSettings();
     _loadCalendarColors();
+    _loadCropCycles();
+    _loadFarmLinks();
+  }
+
+  Future<void> _loadCropCycles() async {
+    final farmId = widget.plot.farmId;
+    if (farmId.isEmpty) return;
+    try {
+      final res = await ref.read(dioProvider).get('/v1/farms/$farmId/crop-cycles');
+      if (mounted && res.data is List) {
+        setState(() {
+          _cropCycles = (res.data as List)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .where((c) => c['plotId']?.toString() == widget.plot.id)
+              .toList();
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadFarmLinks() async {
+    final farmId = widget.plot.farmId;
+    if (farmId.isEmpty) return;
+    try {
+      final res = await ref.read(dioProvider).get('/v1/farms/$farmId/links');
+      if (mounted && res.data is List) {
+        setState(() {
+          _farmLinks = (res.data as List)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadCalendarColors() async {
@@ -139,6 +191,46 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
 
   Future<void> _saveLocalLogs() async {}
 
+  Future<bool> _persistLog(
+    String kind,
+    Map<String, dynamic> entry, {
+    String? existingId,
+  }) async {
+    try {
+      final dio = ref.read(dioProvider);
+      final plotId = widget.plot.id;
+      if (existingId != null && existingId.isNotEmpty) {
+        await dio.put('/v1/plots/$plotId/$kind/$existingId', data: entry);
+      } else {
+        await dio.post('/v1/plots/$plotId/$kind', data: entry);
+      }
+      await _loadLocalLogs();
+      return true;
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to save: $e')),
+        );
+      }
+      return false;
+    }
+  }
+
+  Future<void> _deleteLog(String kind, Map<String, dynamic> item) async {
+    final id = (item['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    try {
+      await ref.read(dioProvider).delete('/v1/plots/${widget.plot.id}/$kind/$id');
+      await _loadLocalLogs();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to delete: $e')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
 
@@ -156,7 +248,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                       widget.plot.name,
                       style: const TextStyle(
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     if (widget.plot.surveyNumber != null &&
@@ -180,11 +272,12 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
           isScrollable: true,
           tabs: [
             const Tab(text: 'Summary'),
-            Tab(text: 'Activity (${_irrigationLogs.length})'),
-            Tab(text: 'Harvest (${_harvestLogs.length})'),
+            Tab(text: 'Crop Cycles (${_cropCycles.length})'),
+            Tab(text: 'Activity Log (${_irrigationLogs.length})'),
             Tab(text: 'Expenses (${_expenses.length})'),
             Tab(text: 'Income (${_incomes.length})'),
             const Tab(text: 'Calendar'),
+            Tab(text: 'Links (${_farmLinks.length})'),
           ],
         ),
         Expanded(
@@ -192,11 +285,12 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             controller: _tabController,
             children: [
               _buildSummaryTab(),
+              _buildCropCyclesTab(),
               _buildIrrigationTab(),
-              _buildHarvestTab(),
               _buildExpensesTab(),
               _buildIncomeTab(),
               _buildCalendarTab(),
+              _buildLinksTab(),
             ],
           ),
         ),
@@ -205,116 +299,12 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
   }
 
   Widget _buildSummaryTab() {
-    final totalHarvVal = _harvestLogs.fold<double>(
-        0, (s, e) => s + ((e['estimatedValue'] as num?)?.toDouble() ?? 0));
-    final totalExp = _expenses.fold<double>(
-        0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
-    final totalInc = _incomes.fold<double>(
-        0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
-    final net = totalInc - totalExp;
-    final maxBar = (totalInc > totalExp ? totalInc : totalExp).clamp(1.0, double.infinity);
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            _kpiTile('Harvest Value', formatInr(totalHarvVal), Colors.indigo),
-            _kpiTile('Total Income', formatInr(totalInc), Colors.teal),
-            _kpiTile('Total Expenses', formatInr(totalExp), Colors.amber),
-            _kpiTile('Net Profit', formatInr(net), net >= 0 ? Colors.green : Colors.red),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Income vs Expenses', style: TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 10),
-                LinearProgressIndicator(value: totalInc / maxBar, color: Colors.teal, minHeight: 10),
-                const SizedBox(height: 8),
-                LinearProgressIndicator(value: totalExp / maxBar, color: Colors.amber, minHeight: 10),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Builder(builder: (_) {
-          final Map<String, double> byTypeHours = {};
-          final Map<String, int> byTypeCount = {};
-          for (final log in _irrigationLogs) {
-            final type = (log['activityType'] ?? 'Watering').toString();
-            final raw = (log['duration'] ?? '').toString().toLowerCase();
-            final hrMatch = RegExp(r'(\d+(?:\.\d+)?)\s*h').firstMatch(raw);
-            final minMatch = RegExp(r'(\d+(?:\.\d+)?)\s*m').firstMatch(raw);
-            double hrs = 0;
-            if (hrMatch != null || minMatch != null) {
-              hrs = (hrMatch != null ? double.tryParse(hrMatch.group(1)!) ?? 0 : 0) +
-                  (minMatch != null ? (double.tryParse(minMatch.group(1)!) ?? 0) / 60 : 0);
-            } else {
-              hrs = double.tryParse(raw) ?? 0;
-            }
-            byTypeHours[type] = (byTypeHours[type] ?? 0) + hrs;
-            byTypeCount[type] = (byTypeCount[type] ?? 0) + 1;
-          }
-          final totalHrs = byTypeHours.values.fold<double>(0, (s, v) => s + v);
-          const palette = [
-            Color(0xFF7366FF),
-            Color(0xFF51BB25),
-            Color(0xFFF8A623),
-            Color(0xFFEC4899),
-            Color(0xFF0EA5E9),
-          ];
-          return Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Activity Log by Type', style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 10),
-                  if (byTypeHours.isEmpty)
-                    const Text('No activities recorded yet.', style: TextStyle(color: Colors.grey))
-                  else
-                    ...byTypeHours.entries.toList().asMap().entries.map((entry) {
-                      final idx = entry.key;
-                      final type = entry.value.key;
-                      final hrs = entry.value.value;
-                      final count = byTypeCount[type] ?? 0;
-                      final pct = totalHrs > 0 ? (hrs / totalHrs) : 0.0;
-                      final color = palette[idx % palette.length];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(type, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                                Text(
-                                  '${formatNum1(hrs)} hrs ($count) / ${(pct * 100).round()}%',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            LinearProgressIndicator(value: pct, color: color, minHeight: 8),
-                          ],
-                        ),
-                      );
-                    }),
-                ],
-              ),
-            ),
-          );
-        }),
-      ],
+    return PlotSummaryCharts(
+      harvestLogs: _harvestLogs,
+      expenses: _expenses,
+      incomes: _incomes,
+      activities: _irrigationLogs,
+      cropCycles: _cropCycles,
     );
   }
 
@@ -495,7 +485,19 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ChoiceChip(
-                  label: const Text('All'),
+                  label: Text(
+                    'All',
+                    style: TextStyle(
+                      color: _calendarFilter == 'all'
+                          ? Colors.white
+                          : (Theme.of(context).brightness == Brightness.dark
+                              ? const Color(0xFFF4F5F7)
+                              : const Color(0xFF0D0E12)),
+                      fontWeight: _calendarFilter == 'all'
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                    ),
+                  ),
                   selected: _calendarFilter == 'all',
                   onSelected: (_) => setState(() => _calendarFilter = 'all'),
                 ),
@@ -516,7 +518,19 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                         ),
                       ),
                     ),
-                    label: Text(leg['label']!),
+                    label: Text(
+                      leg['label']!,
+                      style: TextStyle(
+                        color: _calendarFilter == leg['id']
+                            ? Colors.white
+                            : (Theme.of(context).brightness == Brightness.dark
+                                ? const Color(0xFFF4F5F7)
+                                : const Color(0xFF0D0E12)),
+                        fontWeight: _calendarFilter == leg['id']
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                      ),
+                    ),
                     selected: _calendarFilter == leg['id'],
                     onSelected: (_) => setState(() => _calendarFilter = leg['id']!),
                   ),
@@ -623,7 +637,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
         children: [
           Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color)),
           const SizedBox(height: 4),
-          Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+          Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -664,21 +678,311 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
     );
   }
 
+  Widget _buildCropCyclesTab() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary =
+        isDark ? const Color(0xFF4F6BFF) : const Color(0xFF1423C8);
+    final ink = isDark ? const Color(0xFFF4F5F7) : const Color(0xFF0D0E12);
+    final muted = isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        ElevatedButton.icon(
+          onPressed: () async {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const CropCyclesScreen()),
+            );
+            _loadCropCycles();
+          },
+          icon: const Icon(Icons.spa_rounded, size: 18),
+          label: const Text('Manage Crop Cycles & Rounds'),
+        ),
+        const SizedBox(height: 12),
+        if (_cropCycles.isEmpty)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('No crop cycles recorded for this plot yet.'),
+            ),
+          )
+        else
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              mainAxisExtent: 126,
+            ),
+            itemCount: _cropCycles.length,
+            itemBuilder: (ctx, i) {
+              final c = _cropCycles[i];
+              final isPerennial = c['cropType'] == 'plantation_perennial';
+              final cropName = (c['cropName'] ?? 'Crop').toString();
+              final variety = (c['variety'] ?? '').toString().trim();
+              final standing = c['standingTrees'] ?? 0;
+              final bearing = c['bearingTrees'] ?? 0;
+              final seasonTag = (c['seasonTag'] ?? '').toString().trim();
+
+              return InkWell(
+                onTap: () async {
+                  await CropCyclesScreen.showRoundsSheetFor(
+                    context,
+                    ref,
+                    c,
+                  );
+                  _loadCropCycles();
+                },
+                borderRadius: BorderRadius.circular(22),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF161A22) : Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF252B37)
+                          : const Color(0xFFE9ECF1),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text.rich(
+                              TextSpan(
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.3,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text: '$cropName ',
+                                    style: TextStyle(color: ink),
+                                  ),
+                                  TextSpan(
+                                    text: isPerennial
+                                        ? 'has $bearing bearing trees.'
+                                        : (seasonTag.isNotEmpty
+                                            ? '$seasonTag season.'
+                                            : 'is active.'),
+                                    style: TextStyle(color: primary),
+                                  ),
+                                ],
+                              ),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () async {
+                              final farmId = widget.plot.farmId;
+                              final id = c['id'].toString();
+                              await ref
+                                  .read(dioProvider)
+                                  .delete('/v1/farms/$farmId/crop-cycles/$id');
+                              _loadCropCycles();
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            child: const Padding(
+                              padding: EdgeInsets.only(left: 4),
+                              child: Icon(
+                                Icons.delete_outline_rounded,
+                                size: 16,
+                                color: Color(0xFFDC2626),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (variety.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          variety,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: muted),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      Text(
+                        isPerennial ? 'Perennial · Trees' : 'Seasonal Cycle',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: muted,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            isPerennial ? '$standing' : 'Active',
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.3,
+                              color: ink,
+                            ),
+                          ),
+                          Text(
+                            'Rounds ›',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _buildLinksTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        ElevatedButton.icon(
+          onPressed: _showAddLinkDialog,
+          icon: const Icon(Icons.add_link_rounded, size: 18),
+          label: const Text('Add Link'),
+        ),
+        const SizedBox(height: 12),
+        if (_farmLinks.isEmpty)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('No links saved yet.'),
+            ),
+          )
+        else
+          ..._farmLinks.map((lnk) {
+            final title = (lnk['title'] ?? 'Link').toString();
+            final url = (lnk['url'] ?? '').toString();
+            final id = (lnk['id'] ?? '').toString();
+            return Card(
+              child: ListTile(
+                leading: const Icon(Icons.link_rounded),
+                title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(url, maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
+                  onPressed: () async {
+                    try {
+                      await ref.read(dioProvider).delete('/v1/farms/${widget.plot.farmId}/links/$id');
+                      _loadFarmLinks();
+                    } catch (_) {}
+                  },
+                ),
+              ),
+            );
+          }),
+      ],
+    );
+  }
+
+  Future<void> _showAddLinkDialog() async {
+    final titleCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    String? inlineError;
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Add Link'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  onChanged: (_) {
+                    if (inlineError != null) setDialogState(() => inlineError = null);
+                  },
+                  decoration: const InputDecoration(labelText: 'Title'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: urlCtrl,
+                  keyboardType: TextInputType.url,
+                  onChanged: (_) {
+                    if (inlineError != null) setDialogState(() => inlineError = null);
+                  },
+                  decoration: const InputDecoration(labelText: 'URL (https://...)'),
+                ),
+                if (inlineError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    inlineError!,
+                    style: const TextStyle(fontSize: 12, color: Color(0xFFDC2626), fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                final title = titleCtrl.text.trim();
+                final url = urlCtrl.text.trim();
+                final errors = <String>[];
+                if (title.isEmpty) errors.add('Title is required.');
+                if (url.isEmpty) errors.add('URL is required.');
+                if (errors.isNotEmpty) {
+                  setDialogState(() => inlineError = errors.join('\n'));
+                  return;
+                }
+                try {
+                  await ref.read(dioProvider).post(
+                    '/v1/farms/${widget.plot.farmId}/links',
+                    data: {'title': title, 'url': url},
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _loadFarmLinks();
+                } catch (_) {}
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    titleCtrl.dispose();
+    urlCtrl.dispose();
+  }
+
   Widget _buildIrrigationTab() {
     return _buildGenericLogTab(
       items: _irrigationLogs,
-      addLabel: 'Add Irrigation Log',
+      addLabel: 'Add Activity Log',
       emptyText: 'No irrigation logs recorded yet.',
       titleBuilder: (m) => '${m['activityType'] ?? 'Watering'}${((m['source'] ?? '').toString().isNotEmpty) ? ' · ${m['source']}' : ''} · ${m['duration']}',
       subtitleBuilder: (m) => '${m['date']} ${m['notes'] ?? ''}',
       onAddOrEdit: ([existing, idx]) => _showIrrigationDialog(existing, idx),
-      onDelete: (idx) {
-        setState(() => _irrigationLogs.removeAt(idx));
-        _saveLocalLogs();
-      },
-      currentPage: _irrPage,
-      pageSize: 10,
-      onPageChanged: (p) => setState(() => _irrPage = p),
+      onDelete: (idx) => _deleteLog('irrigation', _irrigationLogs[idx]),
+      visibleCount: _activityVisible,
+      onLoadMore: () => setState(() => _activityVisible += 20),
     );
   }
 
@@ -723,7 +1027,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                   style: TextStyle(fontWeight: FontWeight.bold)),
               Text(formatInr(total),
                   style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w900)),
+                      fontSize: 14, fontWeight: FontWeight.w700)),
             ],
           ),
         ),
@@ -735,10 +1039,9 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             titleBuilder: (m) => '${m['category']} · ${formatInr(num.tryParse('${m['amount'] ?? 0}'))}',
             subtitleBuilder: (m) => '${m['date']}${m['boughtFrom'] != null && m['boughtFrom'].toString().isNotEmpty ? ' · ${m['boughtFrom']}' : ''} ${m['notes'] ?? ''}',
             onAddOrEdit: ([existing, idx]) => _showExpenseDialog(existing, idx),
-            onDelete: (idx) {
-              setState(() => _expenses.removeAt(idx));
-              _saveLocalLogs();
-            },
+            onDelete: (idx) => _deleteLog('expenses', _expenses[idx]),
+            visibleCount: _expenseVisible,
+            onLoadMore: () => setState(() => _expenseVisible += 20),
           ),
         ),
       ],
@@ -753,103 +1056,130 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
     required String Function(Map<String, dynamic>) subtitleBuilder,
     required void Function([Map<String, dynamic>? existing, int? idx]) onAddOrEdit,
     required void Function(int idx) onDelete,
-    int? currentPage,
-    int pageSize = 10,
-    ValueChanged<int>? onPageChanged,
+    int visibleCount = 20,
+    VoidCallback? onLoadMore,
   }) {
-    final usePagination = currentPage != null && onPageChanged != null;
-    final totalPages = usePagination
-        ? (items.isEmpty ? 1 : (items.length / pageSize).ceil())
-        : 1;
-    final safePage = usePagination ? currentPage.clamp(1, totalPages) : 1;
-    final visibleEntries = usePagination
-        ? items
-            .asMap()
-            .entries
-            .skip((safePage - 1) * pageSize)
-            .take(pageSize)
-        : items.asMap().entries;
+    final hasMore = items.length > visibleCount;
+    final visibleEntries = items.asMap().entries.take(visibleCount);
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        ElevatedButton.icon(
-          onPressed: () => onAddOrEdit(),
-          icon: const Icon(Icons.add),
-          label: Text(addLabel),
-        ),
-        const SizedBox(height: 12),
-        if (items.isEmpty)
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(emptyText),
-            ),
-          )
-        else ...[
-          ...visibleEntries.map((entry) {
-            final idx = entry.key;
-            final item = entry.value;
-            return Card(
-              child: ListTile(
-                title: Text(titleBuilder(item),
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(subtitleBuilder(item)),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 20),
-                      onPressed: () => onAddOrEdit(item, idx),
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (hasMore &&
+            onLoadMore != null &&
+            n.metrics.pixels >= n.metrics.maxScrollExtent - 100) {
+          onLoadMore();
+        }
+        return false;
+      },
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          ElevatedButton.icon(
+            onPressed: () => onAddOrEdit(),
+            icon: const Icon(Icons.add),
+            label: Text(addLabel),
+          ),
+          const SizedBox(height: 12),
+          if (items.isEmpty)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(emptyText),
+              ),
+            )
+          else ...[
+            ...visibleEntries.map((entry) {
+              final idx = entry.key;
+              final item = entry.value;
+              return Card(
+                child: ListTile(
+                  title: Text(
+                    titleBuilder(item),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline,
-                          size: 20, color: Colors.redAccent),
-                      onPressed: () async {
-                        final ok = await showDialog<bool>(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            title: const Text('Confirm Delete'),
-                            content: const Text('Are you sure you want to delete this entry?'),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                              ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
-                            ],
-                          ),
-                        );
-                        if (ok == true) onDelete(idx);
-                      },
-                    ),
-                  ],
+                  ),
+                  subtitle: Text(
+                    subtitleBuilder(item),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.edit_outlined, size: 19),
+                        onPressed: () => onAddOrEdit(item, idx),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline,
+                            size: 19, color: Colors.redAccent),
+                        onPressed: () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Confirm Delete'),
+                              content: const Text('Are you sure you want to delete this entry?'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                              ],
+                            ),
+                          );
+                          if (ok == true) onDelete(idx);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+            if (hasMore)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 14),
+                child: Center(
+                  child: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
                 ),
               ),
-            );
-          }),
-          if (usePagination && totalPages > 1)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: safePage > 1 ? () => onPageChanged(safePage - 1) : null,
-                    icon: const Icon(Icons.chevron_left, size: 18),
-                    label: const Text('Prev'),
-                  ),
-                  Text(
-                    'Page $safePage / $totalPages (${items.length})',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: safePage < totalPages ? () => onPageChanged(safePage + 1) : null,
-                    icon: const Icon(Icons.chevron_right, size: 18),
-                    label: const Text('Next'),
-                  ),
-                ],
-              ),
-            ),
+          ],
         ],
-      ],
+      ),
+    );
+  }
+
+  Widget _buildDateField(
+    BuildContext ctx,
+    String label,
+    String value,
+    ValueChanged<String> onPicked,
+  ) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () async {
+        final picked = await showDatePicker(
+          context: ctx,
+          initialDate: DateTime.tryParse(value) ?? DateTime.now(),
+          firstDate: DateTime(1990),
+          lastDate: DateTime(2100),
+        );
+        if (picked != null) {
+          onPicked(picked.toIso8601String().substring(0, 10));
+        }
+      },
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          suffixIcon: const Icon(Icons.calendar_today_outlined, size: 18),
+        ),
+        child: Text(
+          value,
+          style: Theme.of(ctx).textTheme.bodyLarge,
+        ),
+      ),
     );
   }
 
@@ -857,7 +1187,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
       Map<String, dynamic>? existing, int? idx) async {
     final loc = AppLocalizations.of(context);
     final notesCtrl = TextEditingController(text: existing?['notes'] ?? '');
-    final date = existing?['date'] ?? DateTime.now().toIso8601String().substring(0, 10);
+    String date = (existing?['date'] ?? DateTime.now().toIso8601String()).toString().substring(0, 10);
 
     final activityTypes = getActivityTypesList(_autocompleteSettings);
     String selectedActivity = (existing?['activityType'] ?? '').toString();
@@ -879,19 +1209,30 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
     int selectedMinutes = minMatch != null ? ((double.tryParse(minMatch.group(1)!)?.round() ?? 0) ~/ 5) * 5 : 0;
     if (selectedHours > 12) selectedHours = 12;
     if (selectedMinutes > 55) selectedMinutes = 55;
+    String? inlineError;
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text(existing == null ? 'Add Activity Log' : 'Edit Activity Log'),
-          content: Column(
+          content: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _buildDateField(
+                ctx,
+                'Date',
+                date,
+                (v) => setDialogState(() => date = v),
+              ),
+              const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                value: activityTypes.contains(selectedActivity) && selectedActivity.isNotEmpty
+                initialValue: activityTypes.contains(selectedActivity) && selectedActivity.isNotEmpty
                     ? selectedActivity
                     : null,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Activity Type'),
                 items: activityTypes
                     .map((a) => DropdownMenuItem(value: a, child: Text(a)))
@@ -912,16 +1253,17 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                     ),
                   ),
                 ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Builder(builder: (_) {
                 final subOpts = getActivitySubOptions(_autocompleteSettings, selectedActivity);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     DropdownButtonFormField<String>(
-                      value: subOpts.contains(selectedSubOption) && selectedSubOption.isNotEmpty
+                      initialValue: subOpts.contains(selectedSubOption) && selectedSubOption.isNotEmpty
                           ? selectedSubOption
                           : null,
+                      isExpanded: true,
                       decoration: InputDecoration(
                         labelText: selectedActivity == 'Watering' ? 'Irrigation Source' : 'Option',
                       ),
@@ -946,7 +1288,8 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<int>(
-                      value: selectedHours,
+                      initialValue: selectedHours,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Hours'),
                       items: List.generate(
                         13,
@@ -958,7 +1301,8 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                   const SizedBox(width: 10),
                   Expanded(
                     child: DropdownButtonFormField<int>(
-                      value: selectedMinutes,
+                      initialValue: selectedMinutes,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Minutes'),
                       items: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]
                           .map((m) => DropdownMenuItem(value: m, child: Text('$m ${loc.tr(m == 1 ? 'min' : 'mins')}')))
@@ -968,17 +1312,36 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
+              if (inlineError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  inlineError!,
+                  style: const TextStyle(fontSize: 12, color: Color(0xFFDC2626), fontWeight: FontWeight.w500),
+                ),
+              ],
             ],
+          ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
             ElevatedButton(
-              onPressed: () {
-                if (selectedActivity.trim().isEmpty) return;
-                if (selectedSubOption.trim().isEmpty) return;
-                if (selectedHours == 0 && selectedMinutes == 0) return;
+              onPressed: () async {
+                final errors = <String>[];
+                if (selectedActivity.trim().isEmpty) {
+                  errors.add('Please select an activity type.');
+                }
+                if (selectedSubOption.trim().isEmpty) {
+                  errors.add('Please select an option for this activity.');
+                }
+                if (selectedHours == 0 && selectedMinutes == 0) {
+                  errors.add('Duration must be greater than 0.');
+                }
+                if (errors.isNotEmpty) {
+                  setDialogState(() => inlineError = errors.join('\n'));
+                  return;
+                }
                 final parts = <String>[];
                 if (selectedHours > 0) parts.add('$selectedHours ${selectedHours == 1 ? 'hr' : 'hrs'}');
                 if (selectedMinutes > 0) parts.add('$selectedMinutes ${selectedMinutes == 1 ? 'min' : 'mins'}');
@@ -989,15 +1352,12 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                   'duration': parts.join(' '),
                   'notes': notesCtrl.text.trim(),
                 };
-                setState(() {
-                  if (idx != null) {
-                    _irrigationLogs[idx] = entry;
-                  } else {
-                    _irrigationLogs.insert(0, entry);
-                  }
-                });
-                _saveLocalLogs();
-                Navigator.pop(ctx);
+                final ok = await _persistLog(
+                  'irrigation',
+                  entry,
+                  existingId: existing?['id']?.toString(),
+                );
+                if (ok && ctx.mounted) Navigator.pop(ctx);
               },
               child: const Text('Save'),
             ),
@@ -1007,116 +1367,255 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
     );
   }
 
+  List<String> _settingsOptions(String section, String fieldKey) {
+    return _autocompleteSettings
+        .where((i) => i['section'] == section && i['fieldKey'] == fieldKey)
+        .map((i) => (i['value'] ?? '').toString().trim())
+        .where((v) => v.isNotEmpty)
+        .toList();
+  }
+
   Future<void> _showHarvestDialog(
       Map<String, dynamic>? existing, int? idx) async {
-    final cropCtrl = TextEditingController(text: existing?['crop'] ?? '');
-    final qtyCtrl = TextEditingController(text: existing?['quantity'] ?? '');
-    final unitCtrl = TextEditingController(text: existing?['unit'] ?? 'kg');
+    final cropOpts = _settingsOptions('harvest', 'crop');
+    final unitOpts = _settingsOptions('harvest', 'unit');
+    String selectedCrop = (existing?['crop'] ?? '').toString().trim();
+    if (selectedCrop.isNotEmpty && !cropOpts.contains(selectedCrop)) {
+      cropOpts.insert(0, selectedCrop);
+    } else if (selectedCrop.isEmpty && cropOpts.isNotEmpty) {
+      selectedCrop = cropOpts.first;
+    }
+    String selectedUnit = (existing?['unit'] ?? '').toString().trim();
+    if (selectedUnit.isNotEmpty && !unitOpts.contains(selectedUnit)) {
+      unitOpts.insert(0, selectedUnit);
+    } else if (selectedUnit.isEmpty) {
+      selectedUnit = unitOpts.isNotEmpty ? unitOpts.first : 'kg';
+      if (!unitOpts.contains(selectedUnit)) unitOpts.insert(0, selectedUnit);
+    }
+    final cropCtrl = TextEditingController(text: selectedCrop);
+    final qtyCtrl = TextEditingController(text: existing?['quantity']?.toString() ?? '');
+    final unitCtrl = TextEditingController(text: selectedUnit);
     final valCtrl = TextEditingController(text: existing?['estimatedValue']?.toString() ?? '');
     final notesCtrl = TextEditingController(text: existing?['notes'] ?? '');
     final date = existing?['date'] ?? DateTime.now().toIso8601String().substring(0, 10);
+    String? inlineError;
 
     await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'Add Harvest Log' : 'Edit Harvest Log'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: cropCtrl, decoration: const InputDecoration(labelText: 'Crop')),
-            TextField(controller: qtyCtrl, decoration: const InputDecoration(labelText: 'Quantity')),
-            TextField(controller: unitCtrl, decoration: const InputDecoration(labelText: 'Unit (kg, bags, nuts)')),
-            TextField(controller: valCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Value (₹)')),
-            TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Add Harvest Log' : 'Edit Harvest Log'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (cropOpts.isNotEmpty)
+                  DropdownButtonFormField<String>(
+                    initialValue: cropOpts.contains(selectedCrop) ? selectedCrop : null,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Crop'),
+                    items: cropOpts
+                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .toList(),
+                    onChanged: (v) => setDialogState(() {
+                      selectedCrop = v ?? '';
+                      cropCtrl.text = selectedCrop;
+                    }),
+                  )
+                else
+                  TextField(controller: cropCtrl, decoration: const InputDecoration(labelText: 'Crop')),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: qtyCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Quantity'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: unitOpts.contains(selectedUnit) ? selectedUnit : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Unit'),
+                  items: unitOpts
+                      .map((u) => DropdownMenuItem(value: u, child: Text(u)))
+                      .toList(),
+                  onChanged: (v) => setDialogState(() {
+                    selectedUnit = v ?? '';
+                    unitCtrl.text = selectedUnit;
+                  }),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: valCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Value (₹)'),
+                ),
+                const SizedBox(height: 12),
+                TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
+                if (inlineError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    inlineError!,
+                    style: const TextStyle(fontSize: 12, color: Color(0xFFDC2626), fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                final cropVal = cropOpts.isNotEmpty ? selectedCrop.trim() : cropCtrl.text.trim();
+                final errors = <String>[];
+                if (cropVal.isEmpty) errors.add('Crop is required.');
+                final qty = double.tryParse(qtyCtrl.text.trim());
+                if (qtyCtrl.text.trim().isNotEmpty && (qty == null || qty <= 0)) {
+                  errors.add('Quantity must be a positive number.');
+                }
+                final val = double.tryParse(valCtrl.text.trim());
+                if (valCtrl.text.trim().isNotEmpty && (val == null || val < 0)) {
+                  errors.add('Value must be a valid non-negative amount.');
+                }
+                if (errors.isNotEmpty) {
+                  setDialogState(() => inlineError = errors.join('\n'));
+                  return;
+                }
+                final entry = {
+                  'date': date,
+                  'crop': cropVal,
+                  'quantity': qtyCtrl.text.trim(),
+                  'unit': selectedUnit.trim(),
+                  'estimatedValue': double.tryParse(valCtrl.text.trim()) ?? 0,
+                  'notes': notesCtrl.text.trim(),
+                };
+                final ok = await _persistLog(
+                  'harvest',
+                  entry,
+                  existingId: existing?['id']?.toString(),
+                );
+                if (ok && ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Save'),
+            ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () {
-              if (cropCtrl.text.trim().isEmpty) return;
-              final entry = {
-                'date': date,
-                'crop': cropCtrl.text.trim(),
-                'quantity': qtyCtrl.text.trim(),
-                'unit': unitCtrl.text.trim(),
-                'estimatedValue': double.tryParse(valCtrl.text.trim()) ?? 0,
-                'notes': notesCtrl.text.trim(),
-              };
-              setState(() {
-                if (idx != null) {
-                  _harvestLogs[idx] = entry;
-                } else {
-                  _harvestLogs.insert(0, entry);
-                }
-              });
-              _saveLocalLogs();
-              Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
   }
 
   Future<void> _showExpenseDialog(
       Map<String, dynamic>? existing, int? idx) async {
-    final activityTypes = getActivityTypesList(_autocompleteSettings);
-    String selectedCategory = (existing?['category'] ?? '').toString();
-    if (!activityTypes.contains(selectedCategory)) {
-      selectedCategory = activityTypes.isNotEmpty ? activityTypes.first : '';
+    final activityTypes = List<String>.from(getActivityTypesList(_autocompleteSettings));
+    String selectedCategory = (existing?['category'] ?? '').toString().trim();
+    if (selectedCategory.isNotEmpty && !activityTypes.contains(selectedCategory)) {
+      activityTypes.insert(0, selectedCategory);
+    } else if (selectedCategory.isEmpty && activityTypes.isNotEmpty) {
+      selectedCategory = activityTypes.first;
+    }
+    final boughtOpts = _settingsOptions('expenses', 'bought_from');
+    String selectedBought = (existing?['boughtFrom'] ?? '').toString().trim();
+    if (selectedBought.isNotEmpty && !boughtOpts.contains(selectedBought)) {
+      boughtOpts.insert(0, selectedBought);
     }
     final amtCtrl = TextEditingController(text: existing?['amount']?.toString() ?? '');
-    final boughtCtrl = TextEditingController(text: existing?['boughtFrom'] ?? '');
+    final boughtCtrl = TextEditingController(text: selectedBought);
     final notesCtrl = TextEditingController(text: existing?['notes'] ?? '');
-    final date = existing?['date'] ?? DateTime.now().toIso8601String().substring(0, 10);
+    String date = (existing?['date'] ?? DateTime.now().toIso8601String()).toString().substring(0, 10);
+    String? inlineError;
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text(existing == null ? 'Add Expense' : 'Edit Expense'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: activityTypes.contains(selectedCategory) && selectedCategory.isNotEmpty
-                    ? selectedCategory
-                    : null,
-                decoration: const InputDecoration(labelText: 'Category (Activity Type)'),
-                items: activityTypes
-                    .map((a) => DropdownMenuItem(value: a, child: Text(a)))
-                    .toList(),
-                onChanged: (v) => setDialogState(() => selectedCategory = v ?? ''),
-              ),
-              TextField(controller: amtCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (₹)')),
-              TextField(controller: boughtCtrl, decoration: const InputDecoration(labelText: 'Bought From (Shop / Vendor)')),
-              TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
-            ],
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildDateField(
+                  ctx,
+                  'Date',
+                  date,
+                  (v) => setDialogState(() => date = v),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: activityTypes.contains(selectedCategory) && selectedCategory.isNotEmpty
+                      ? selectedCategory
+                      : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Category (Activity Type)'),
+                  items: activityTypes
+                      .map((a) => DropdownMenuItem(value: a, child: Text(a)))
+                      .toList(),
+                  onChanged: (v) => setDialogState(() => selectedCategory = v ?? ''),
+                ),
+                const SizedBox(height: 12),
+                if (boughtOpts.isNotEmpty)
+                  DropdownButtonFormField<String>(
+                    initialValue: boughtOpts.contains(selectedBought) ? selectedBought : null,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Bought From (Shop / Vendor)'),
+                    items: boughtOpts
+                        .map((b) => DropdownMenuItem(value: b, child: Text(b)))
+                        .toList(),
+                    onChanged: (v) => setDialogState(() {
+                      selectedBought = v ?? '';
+                      boughtCtrl.text = selectedBought;
+                    }),
+                  )
+                else
+                  TextField(
+                    controller: boughtCtrl,
+                    decoration: const InputDecoration(labelText: 'Bought From (Shop / Vendor)'),
+                  ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: amtCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Amount (₹)'),
+                ),
+                const SizedBox(height: 12),
+                TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
+                if (inlineError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    inlineError!,
+                    style: const TextStyle(fontSize: 12, color: Color(0xFFDC2626), fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
             ElevatedButton(
-              onPressed: () {
+              onPressed: () async {
                 final amt = double.tryParse(amtCtrl.text.trim());
-                if (selectedCategory.trim().isEmpty || amt == null) return;
+                final errors = <String>[];
+                if (selectedCategory.trim().isEmpty) {
+                  errors.add('Category is required.');
+                }
+                if (amt == null || amt <= 0) {
+                  errors.add('Please enter a valid positive amount.');
+                }
+                if (errors.isNotEmpty) {
+                  setDialogState(() => inlineError = errors.join('\n'));
+                  return;
+                }
                 final entry = {
                   'date': date,
                   'category': selectedCategory.trim(),
                   'amount': amt,
-                  'boughtFrom': boughtCtrl.text.trim(),
+                  'boughtFrom': boughtOpts.isNotEmpty ? selectedBought.trim() : boughtCtrl.text.trim(),
                   'notes': notesCtrl.text.trim(),
                 };
-                setState(() {
-                  if (idx != null) {
-                    _expenses[idx] = entry;
-                  } else {
-                    _expenses.insert(0, entry);
-                  }
-                });
-                _saveLocalLogs();
-                Navigator.pop(ctx);
+                final ok = await _persistLog(
+                  'expenses',
+                  entry,
+                  existingId: existing?['id']?.toString(),
+                );
+                if (ok && ctx.mounted) Navigator.pop(ctx);
               },
               child: const Text('Save'),
             ),
@@ -1146,7 +1645,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                   style: TextStyle(fontWeight: FontWeight.bold)),
               Text(formatInr(total),
                   style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w900)),
+                      fontSize: 14, fontWeight: FontWeight.w700)),
             ],
           ),
         ),
@@ -1158,10 +1657,9 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             titleBuilder: (m) => '${m['source']} · ${formatInr(num.tryParse('${m['amount'] ?? 0}'))}',
             subtitleBuilder: (m) => '${m['date']}${m['receivedFrom'] != null && m['receivedFrom'].toString().isNotEmpty ? ' · ${m['receivedFrom']}' : ''} ${m['notes'] ?? ''}',
             onAddOrEdit: ([existing, idx]) => _showIncomeDialog(existing, idx),
-            onDelete: (idx) {
-              setState(() => _incomes.removeAt(idx));
-              _saveLocalLogs();
-            },
+            onDelete: (idx) => _deleteLog('incomes', _incomes[idx]),
+            visibleCount: _incomeVisible,
+            onLoadMore: () => setState(() => _incomeVisible += 20),
           ),
         ),
       ],
@@ -1170,92 +1668,276 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
 
   Future<void> _showIncomeDialog(
       Map<String, dynamic>? existing, int? idx) async {
-    final harvestOptions = _harvestLogs
-        .map((h) => '${h['crop']} (${h['quantity']} ${h['unit']} · ${h['date']})')
-        .toList();
+    final sourceOpts = _settingsOptions('income', 'source');
+    final roundsByCrop = <String, List<Map<String, dynamic>>>{};
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    for (final c in _cropCycles) {
+      final cid = (c['id'] ?? '').toString();
+      if (cid.isEmpty) continue;
+      final cropName = (c['cropName'] ?? 'Crop').toString().trim();
+      if (cropName.isEmpty) continue;
+      roundsByCrop.putIfAbsent(cropName, () => []);
+      try {
+        final rRes = await ref.read(dioProvider).get('/v1/crop-cycles/$cid/rounds');
+        if (rRes.data is List) {
+          for (final raw in rRes.data) {
+            final r = Map<String, dynamic>.from(raw as Map);
+            final rNo = r['roundNo'] ?? 1;
+            final hDate = (r['harvestDate'] ?? '').toString();
+            String rLabel = 'Batch #$rNo';
+            if (hDate.length >= 10) {
+              final dt = DateTime.tryParse(hDate.substring(0, 10));
+              if (dt != null) rLabel = '${months[dt.month - 1]}-${dt.year} #$rNo';
+            }
+            final qty = r['quantity'] ?? '';
+            final unit = (r['unit'] ?? '').toString();
+            final saleAmt = double.tryParse('${r['saleAmount'] ?? 0}') ?? 0;
+            final token = '$cropName — $rLabel';
+            final display = '$rLabel ($qty $unit${hDate.isNotEmpty ? ' · ${hDate.substring(0, hDate.length.clamp(0, 10))}' : ''}${saleAmt > 0 ? ' · ${formatInr(saleAmt)}' : ''})';
+            roundsByCrop[cropName]!.add({
+              'token': token,
+              'rLabel': rLabel,
+              'display': display,
+              'saleAmount': saleAmt,
+            });
+          }
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    final cropSources = <String>{
+      ...roundsByCrop.keys,
+      ...sourceOpts,
+    }.toList();
+    final receivedOpts = _settingsOptions('income', 'received_from');
+    String selectedReceived = (existing?['receivedFrom'] ?? '').toString().trim();
+    if (selectedReceived.isNotEmpty && !receivedOpts.contains(selectedReceived)) {
+      receivedOpts.insert(0, selectedReceived);
+    }
     final existingSource = existing?['source']?.toString() ?? '';
-    String selectedOption = harvestOptions.contains(existingSource)
-        ? existingSource
-        : (existingSource.isNotEmpty ? '__others__' : (harvestOptions.isNotEmpty ? harvestOptions.first : '__others__'));
+    String selectedCrop = '';
+    String selectedRoundToken = '';
+    if (existingSource.contains(' — ')) {
+      final prefix = existingSource.split(' — ').first.trim();
+      if (cropSources.contains(prefix)) {
+        selectedCrop = prefix;
+        final matches = (roundsByCrop[selectedCrop] ?? [])
+            .where((r) => existingSource.contains(r['token'].toString()) || existingSource.contains(r['rLabel'].toString()));
+        if (matches.isNotEmpty) {
+          selectedRoundToken = matches.first['token'].toString();
+        }
+      } else {
+        selectedCrop = '__others__';
+      }
+    } else if (cropSources.contains(existingSource)) {
+      selectedCrop = existingSource;
+    } else if (existingSource.isNotEmpty) {
+      selectedCrop = '__others__';
+    } else {
+      selectedCrop = cropSources.isNotEmpty ? cropSources.first : '__others__';
+    }
     final srcCtrl = TextEditingController(
-        text: selectedOption == '__others__' ? existingSource : '');
+        text: selectedCrop == '__others__' ? existingSource : '');
     final amtCtrl =
         TextEditingController(text: existing?['amount']?.toString() ?? '');
-    final receivedCtrl =
-        TextEditingController(text: existing?['receivedFrom'] ?? '');
+    final receivedCtrl = TextEditingController(text: selectedReceived);
     final notesCtrl = TextEditingController(text: existing?['notes'] ?? '');
-    final date =
-        existing?['date'] ?? DateTime.now().toIso8601String().substring(0, 10);
+    String date =
+        (existing?['date'] ?? DateTime.now().toIso8601String()).toString().substring(0, 10);
+    String? inlineError;
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing == null ? 'Add Income' : 'Edit Income'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: selectedOption,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Harvested Item / Source'),
-                items: [
-                  ...harvestOptions.map((o) => DropdownMenuItem(value: o, child: Text(o, overflow: TextOverflow.ellipsis))),
-                  const DropdownMenuItem(value: '__others__', child: Text('Others')),
+        builder: (ctx, setDialogState) {
+          final cropRounds = roundsByCrop[selectedCrop] ?? [];
+          return AlertDialog(
+            title: Text(existing == null ? 'Add Income' : 'Edit Income'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildDateField(
+                    ctx,
+                    'Date',
+                    date,
+                    (v) => setDialogState(() => date = v),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedCrop,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Crop / Source'),
+                    items: [
+                      ...cropSources.map(
+                        (o) => DropdownMenuItem(
+                          value: o,
+                          child: Text(o, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                      const DropdownMenuItem(
+                        value: '__others__',
+                        child: Text('Others'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        setDialogState(() {
+                          selectedCrop = v;
+                          selectedRoundToken = '';
+                          inlineError = null;
+                        });
+                      }
+                    },
+                  ),
+                  if (selectedCrop == '__others__') ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: srcCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Specify Other Source',
+                      ),
+                    ),
+                  ],
+                  if (selectedCrop != '__others__' && cropRounds.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('inc-round-$selectedCrop-$selectedRoundToken'),
+                      initialValue: cropRounds.any((r) => r['token'] == selectedRoundToken)
+                          ? selectedRoundToken
+                          : '',
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Harvest Round'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('All / General (No Round)'),
+                        ),
+                        ...cropRounds.map(
+                          (r) => DropdownMenuItem(
+                            value: r['token'].toString(),
+                            child: Text(
+                              r['display'].toString(),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        setDialogState(() {
+                          selectedRoundToken = v ?? '';
+                          if (existing == null && selectedRoundToken.isNotEmpty) {
+                            final match = cropRounds.firstWhere(
+                              (r) => r['token'] == selectedRoundToken,
+                              orElse: () => {},
+                            );
+                            final sale = (match['saleAmount'] as num?)?.toDouble() ?? 0;
+                            if (sale > 0 && amtCtrl.text.trim().isEmpty) {
+                              amtCtrl.text = sale.toStringAsFixed(sale % 1 == 0 ? 0 : 2);
+                            }
+                          }
+                        });
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  if (receivedOpts.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      initialValue: receivedOpts.contains(selectedReceived)
+                          ? selectedReceived
+                          : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Received From (Buyer / Trader)',
+                      ),
+                      items: receivedOpts
+                          .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                          .toList(),
+                      onChanged: (v) => setDialogState(() {
+                        selectedReceived = v ?? '';
+                        receivedCtrl.text = selectedReceived;
+                      }),
+                    )
+                  else
+                    TextField(
+                      controller: receivedCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Received From (Buyer / Trader)',
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: amtCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Amount (₹)'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: notesCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(labelText: 'Notes'),
+                  ),
+                  if (inlineError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      inlineError!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFFDC2626),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ],
-                onChanged: (v) {
-                  if (v != null) setDialogState(() => selectedOption = v);
-                },
               ),
-              if (selectedOption == '__others__')
-                TextField(
-                    controller: srcCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Specify Other Source')),
-              TextField(
-                  controller: amtCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Amount (₹)')),
-              TextField(
-                  controller: receivedCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Received From (Buyer / Trader)')),
-              TextField(
-                  controller: notesCtrl,
-                  decoration: const InputDecoration(labelText: 'Notes')),
-            ],
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(
-              onPressed: () {
-                final resolved = selectedOption == '__others__'
-                    ? srcCtrl.text.trim()
-                    : selectedOption;
-                final amt = double.tryParse(amtCtrl.text.trim());
-                if (resolved.isEmpty || amt == null) return;
-                final entry = {
-                  'date': date,
-                  'source': resolved,
-                  'amount': amt,
-                  'receivedFrom': receivedCtrl.text.trim(),
-                  'notes': notesCtrl.text.trim(),
-                };
-                setState(() {
-                  if (idx != null) {
-                    _incomes[idx] = entry;
-                  } else {
-                    _incomes.insert(0, entry);
-                  }
-                });
-                _saveLocalLogs();
-                Navigator.pop(ctx);
-              },
-              child: const Text('Save'),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  final resolved = selectedCrop == '__others__'
+                      ? srcCtrl.text.trim()
+                      : (selectedRoundToken.isNotEmpty
+                          ? selectedRoundToken
+                          : selectedCrop);
+                  final amt = double.tryParse(amtCtrl.text.trim());
+                  final errors = <String>[];
+                  if (resolved.isEmpty) {
+                    errors.add('Income source is required.');
+                  }
+                  if (amt == null || amt <= 0) {
+                    errors.add('Please enter a valid positive amount.');
+                  }
+                  if (errors.isNotEmpty) {
+                    setDialogState(() => inlineError = errors.join('\n'));
+                    return;
+                  }
+                  final entry = {
+                    'date': date,
+                    'source': resolved,
+                    'amount': amt,
+                    'receivedFrom': receivedOpts.isNotEmpty
+                        ? selectedReceived.trim()
+                        : receivedCtrl.text.trim(),
+                    'notes': notesCtrl.text.trim(),
+                  };
+                  final ok = await _persistLog(
+                    'incomes',
+                    entry,
+                    existingId: existing?['id']?.toString(),
+                  );
+                  if (ok && ctx.mounted) Navigator.pop(ctx);
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

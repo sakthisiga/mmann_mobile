@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/localization/locale_provider.dart';
+import '../../../core/network/dio_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../farm/state/farm_notifier.dart';
 import '../../plot/state/plot_notifier.dart';
@@ -59,6 +60,7 @@ class _AddDocumentModalState extends ConsumerState<AddDocumentModal> {
   String? _fileDataUrl;
   bool _isProcessingFile = false;
   String? _fileError;
+  List<String> _customCategories = [];
 
   static const _categories = [
     'patta_chitta',
@@ -72,6 +74,40 @@ class _AddDocumentModalState extends ConsumerState<AddDocumentModal> {
     'crop_insurance',
     'other',
   ];
+
+  String _catLabel(String cat, AppLocalizations loc) {
+    final key = 'cat_$cat';
+    final tr = loc.tr(key);
+    return tr == key ? cat : tr;
+  }
+
+  Future<void> _loadCategoryOptions() async {
+    try {
+      final res = await ref.read(dioProvider).get('/v1/settings/autocomplete');
+      if (mounted && res.data is List) {
+        final opts = (res.data as List)
+            .where((i) =>
+                i is Map &&
+                i['section'] == 'document_vault' &&
+                i['fieldKey'] == 'category')
+            .map((i) => (i['value'] ?? '').toString().trim())
+            .where((v) => v.isNotEmpty)
+            .toList();
+        if (opts.isNotEmpty) {
+          setState(() {
+            _customCategories = opts;
+            if (widget.docToEdit == null &&
+                widget.defaultCategory == null &&
+                !_customCategories.contains(_selectedCategory)) {
+              _selectedCategory = _customCategories.first;
+            }
+          });
+        }
+      }
+    } catch (_) {
+      // Keep default categories when offline / unavailable
+    }
+  }
 
   @override
   void initState() {
@@ -92,9 +128,10 @@ class _AddDocumentModalState extends ConsumerState<AddDocumentModal> {
       _fileSizeBytes = edit.fileSizeBytes;
       _fileDataUrl = edit.fileDataUrl;
     } else if (widget.defaultCategory != null &&
-        _categories.contains(widget.defaultCategory)) {
+        widget.defaultCategory!.isNotEmpty) {
       _selectedCategory = widget.defaultCategory!;
     }
+    _loadCategoryOptions();
   }
 
   @override
@@ -410,27 +447,40 @@ class _AddDocumentModalState extends ConsumerState<AddDocumentModal> {
                     (v == null || v.trim().isEmpty) ? 'Required' : null,
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: _selectedCategory,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: loc.tr('doc_category'),
-                ),
-                items: _categories
-                    .map(
-                      (c) => DropdownMenuItem(
-                        value: c,
-                        child: Text(
-                          loc.tr('cat_$c'),
-                          overflow: TextOverflow.ellipsis,
+              Builder(builder: (context) {
+                final baseCats = _customCategories.isNotEmpty
+                    ? _customCategories
+                    : _categories;
+                final categoryOptions = <String>{...baseCats};
+                if (_selectedCategory.isNotEmpty) {
+                  categoryOptions.add(_selectedCategory);
+                }
+                final safeValue = categoryOptions.contains(_selectedCategory)
+                    ? _selectedCategory
+                    : categoryOptions.first;
+                return DropdownButtonFormField<String>(
+                  key: ValueKey('doc-cat-$safeValue-${categoryOptions.length}'),
+                  initialValue: safeValue,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: loc.tr('doc_category'),
+                  ),
+                  items: categoryOptions
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c,
+                          child: Text(
+                            _catLabel(c, loc),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _selectedCategory = v);
-                },
-              ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _selectedCategory = v);
+                  },
+                );
+              }),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: plots.any((p) => p.id == _selectedPlotId)

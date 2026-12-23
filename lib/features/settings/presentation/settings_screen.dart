@@ -79,69 +79,93 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _addItem(String section, String fieldKey) async {
     final ctrl = TextEditingController();
+    String? errorText;
     await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Option'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Value'),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () async {
-              final val = ctrl.text.trim();
-              if (val.isEmpty) return;
-              Navigator.pop(ctx);
-              await ref.read(dioProvider).post('/v1/settings/autocomplete', data: {
-                'section': section,
-                'fieldKey': fieldKey,
-                'value': val,
-              });
-              _loadAll();
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Add Option'),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            onChanged: (_) {
+              if (errorText != null) setDialogState(() => errorText = null);
             },
-            child: const Text('Add'),
+            decoration: InputDecoration(
+              labelText: 'Value',
+              errorText: errorText,
+            ),
           ),
-        ],
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                final val = ctrl.text.trim();
+                if (val.isEmpty) {
+                  setDialogState(() => errorText = 'Value is required');
+                  return;
+                }
+                Navigator.pop(ctx);
+                await ref.read(dioProvider).post('/v1/settings/autocomplete', data: {
+                  'section': section,
+                  'fieldKey': fieldKey,
+                  'value': val,
+                });
+                _loadAll();
+              },
+              child: const Text('Add'),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Future<void> _editItem(Map<String, dynamic> item) async {
     final ctrl = TextEditingController(text: (item['value'] ?? '').toString());
+    String? errorText;
     await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Option'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Value'),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () async {
-              final val = ctrl.text.trim();
-              if (val.isEmpty) return;
-              Navigator.pop(ctx);
-              await ref.read(dioProvider).put(
-                '/v1/settings/autocomplete/${item['id']}',
-                data: {
-                  'section': item['section'],
-                  'fieldKey': item['fieldKey'],
-                  'value': val,
-                },
-              );
-              _loadAll();
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Edit Option'),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            onChanged: (_) {
+              if (errorText != null) setDialogState(() => errorText = null);
             },
-            child: const Text('Save'),
+            decoration: InputDecoration(
+              labelText: 'Value',
+              errorText: errorText,
+            ),
           ),
-        ],
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                final val = ctrl.text.trim();
+                if (val.isEmpty) {
+                  setDialogState(() => errorText = 'Value is required');
+                  return;
+                }
+                Navigator.pop(ctx);
+                await ref.read(dioProvider).put(
+                  '/v1/settings/autocomplete/${item['id']}',
+                  data: {
+                    'section': item['section'],
+                    'fieldKey': item['fieldKey'],
+                    'value': val,
+                  },
+                );
+                _loadAll();
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -236,11 +260,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                         .length;
                                     return InputChip(
                                       selected: selected,
-                                      label: Text('$val ($subCount)'),
+                                      label: Text(
+                                        '$val ($subCount)',
+                                        style: TextStyle(
+                                          color: selected
+                                              ? Colors.white
+                                              : (Theme.of(context).brightness == Brightness.dark
+                                                  ? const Color(0xFFF4F5F7)
+                                                  : const Color(0xFF0D0E12)),
+                                          fontWeight: selected
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                        ),
+                                      ),
+                                      deleteIconColor: selected ? Colors.white : null,
                                       onSelected: (_) => setState(() => _selectedActivityForSettings = val),
                                       avatar: InkWell(
                                         onTap: () => _editItem(item),
-                                        child: const Icon(Icons.edit, size: 15),
+                                        child: Icon(
+                                          Icons.edit,
+                                          size: 15,
+                                          color: selected ? Colors.white : null,
+                                        ),
                                       ),
                                       onDeleted: () => _deleteItem(item['id']),
                                     );

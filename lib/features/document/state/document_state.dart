@@ -24,13 +24,22 @@ class DocumentState {
   }
 
   int landDocsCountForFarm(String? farmId) {
-    return documentsForFarm(farmId)
-        .where((d) =>
-            d.category == 'patta_chitta' ||
-            d.category == 'adangal_rtc' ||
-            d.category == 'fmb_sketch' ||
-            d.category == 'lease_agreement')
-        .length;
+    return documentsForFarm(farmId).where((d) {
+      final c = d.category.toLowerCase();
+      return c == 'patta_chitta' ||
+          c == 'adangal_rtc' ||
+          c == 'fmb_sketch' ||
+          c == 'lease_agreement' ||
+          c.contains('patta') ||
+          c.contains('chitta') ||
+          c.contains('khata') ||
+          c.contains('adangal') ||
+          c.contains('rtc') ||
+          c.contains('fmb') ||
+          c.contains('lease') ||
+          c.contains('revenue') ||
+          c.contains('deed');
+    }).length;
   }
 
   DocumentState copyWith({

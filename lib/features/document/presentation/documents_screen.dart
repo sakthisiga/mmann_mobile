@@ -1,10 +1,16 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/localization/locale_provider.dart';
+import '../../../core/network/dio_client.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/circle_add_button.dart';
 import '../../farm/state/farm_notifier.dart';
 import '../../plot/state/plot_notifier.dart';
 import '../data/document_model.dart';
@@ -20,6 +26,18 @@ class DocumentsScreen extends ConsumerStatefulWidget {
 
 class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
   String _selectedCategory = 'all';
+  List<String> _customCategories = [];
+
+  static const List<List<Color>> _headerGradients = [
+    [Color(0xFF1423C8), Color(0xFF93C5FD)], // Royal Cobalt -> Sky
+    [Color(0xFF059669), Color(0xFF6EE7B7)], // Emerald -> Mint
+    [Color(0xFFD97706), Color(0xFFFCD34D)], // Amber -> Gold
+    [Color(0xFF7C3AED), Color(0xFFC4B5FD)], // Violet -> Lavender
+    [Color(0xFF0D9488), Color(0xFF5EEAD4)], // Teal -> Aqua
+    [Color(0xFFE11D48), Color(0xFFFDA4AF)], // Rose -> Soft Pink
+    [Color(0xFF0284C7), Color(0xFF7DD3FC)], // Sky -> Ice Blue
+    [Color(0xFF334155), Color(0xFF94A3B8)], // Slate -> Cool Grey
+  ];
 
   static const _categories = [
     'patta_chitta',
@@ -34,13 +52,36 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     'other',
   ];
 
-  static const List<Color> _cardPalette = [
-    Color(0xFF059669), // Emerald
-    Color(0xFF4F46E5), // Indigo
-    Color(0xFFD97706), // Amber
-    Color(0xFF0284C7), // Sky
-    Color(0xFFE11D48), // Rose
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadCategoryOptions();
+  }
+
+  Future<void> _loadCategoryOptions() async {
+    try {
+      final res = await ref.read(dioProvider).get('/v1/settings/autocomplete');
+      if (mounted && res.data is List) {
+        final opts = (res.data as List)
+            .where((i) =>
+                i is Map &&
+                i['section'] == 'document_vault' &&
+                i['fieldKey'] == 'category')
+            .map((i) => (i['value'] ?? '').toString().trim())
+            .where((v) => v.isNotEmpty)
+            .toList();
+        setState(() => _customCategories = opts);
+      }
+    } catch (_) {
+      // Keep default categories when offline / unavailable
+    }
+  }
+
+  String _catLabel(String cat, AppLocalizations loc) {
+    final key = 'cat_$cat';
+    final tr = loc.tr(key);
+    return tr == key ? cat : tr;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,9 +93,26 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
 
     final activeFarm = farmState.activeFarm;
     final allDocs = docState.documentsForFarm(activeFarm?.id);
+    final baseTabs =
+        _customCategories.isNotEmpty ? _customCategories : _categories;
+    final categoryTabs = <String>[...baseTabs];
+    for (final d in allDocs) {
+      if (d.category.isNotEmpty &&
+          !categoryTabs.any((c) =>
+              c == d.category ||
+              c.toLowerCase() == d.category.toLowerCase() ||
+              c == loc.tr('cat_${d.category}'))) {
+        categoryTabs.add(d.category);
+      }
+    }
     final filteredDocs = _selectedCategory == 'all'
         ? allDocs
-        : allDocs.where((d) => d.category == _selectedCategory).toList();
+        : allDocs
+            .where((d) =>
+                d.category == _selectedCategory ||
+                d.category.toLowerCase() == _selectedCategory.toLowerCase() ||
+                loc.tr('cat_${d.category}') == _selectedCategory)
+            .toList();
 
     return Scaffold(
       backgroundColor:
@@ -68,8 +126,8 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
             Text(
               loc.tr('docs_page_title'),
               style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
               ),
             ),
             if (activeFarm != null)
@@ -86,39 +144,30 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
         ),
         actions: [
           if (activeFarm != null)
-            IconButton(
-              onPressed: () => AddDocumentModal.show(
-                context,
-                defaultCategory:
-                    _selectedCategory != 'all' ? _selectedCategory : null,
+            Padding(
+              padding: const EdgeInsets.only(right: 14),
+              child: Center(
+                child: CircleAddButton(
+                  tooltip: loc.tr('add_document'),
+                  onTap: () => AddDocumentModal.show(
+                    context,
+                    defaultCategory:
+                        _selectedCategory != 'all' ? _selectedCategory : null,
+                  ),
+                ),
               ),
-              icon: const Icon(Icons.note_add_rounded),
-              tooltip: loc.tr('add_document'),
             ),
         ],
       ),
-      floatingActionButton: activeFarm != null
-          ? FloatingActionButton.extended(
-              onPressed: () => AddDocumentModal.show(
-                context,
-                defaultCategory:
-                    _selectedCategory != 'all' ? _selectedCategory : null,
-              ),
-              backgroundColor:
-                  isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.add_rounded),
-              label: Text(
-                loc.tr('add_document'),
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-            )
-          : null,
       body: RefreshIndicator(
-        onRefresh: () =>
+        onRefresh: () async {
+          await Future.wait([
             ref.read(documentNotifierProvider.notifier).loadDocuments(),
+            _loadCategoryOptions(),
+          ]);
+        },
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
           children: [
             // Multi-Color KPI Summary Row
             Row(
@@ -127,7 +176,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                   child: _buildSummaryTile(
                     label: loc.tr('total_documents'),
                     value: '${allDocs.length}',
-                    color: const Color(0xFF4F46E5),
+                    color: const Color(0xFF1423C8),
                     isDark: isDark,
                   ),
                 ),
@@ -136,7 +185,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                   child: _buildSummaryTile(
                     label: loc.tr('land_revenue_docs'),
                     value: '${docState.landDocsCountForFarm(activeFarm?.id)}',
-                    color: const Color(0xFF059669),
+                    color: const Color(0xFF0D0E12),
                     isDark: isDark,
                   ),
                 ),
@@ -145,7 +194,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                   child: _buildSummaryTile(
                     label: loc.tr('expiring_soon_alert'),
                     value: '${docState.expiringCountForFarm(activeFarm?.id)}',
-                    color: const Color(0xFFD97706),
+                    color: const Color(0xFF4F6BFF),
                     isDark: isDark,
                   ),
                 ),
@@ -159,17 +208,41 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
               child: Row(
                 children: [
                   ChoiceChip(
-                    label: Text(loc.tr('all_categories')),
+                    label: Text(
+                      loc.tr('all_categories'),
+                      style: TextStyle(
+                        color: _selectedCategory == 'all'
+                            ? Colors.white
+                            : (isDark
+                                ? AppColors.darkTextPrimary
+                                : AppColors.lightTextPrimary),
+                        fontWeight: _selectedCategory == 'all'
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                      ),
+                    ),
                     selected: _selectedCategory == 'all',
                     onSelected: (_) =>
                         setState(() => _selectedCategory = 'all'),
                   ),
                   const SizedBox(width: 8),
-                  ..._categories.map(
+                  ...categoryTabs.map(
                     (cat) => Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
-                        label: Text(loc.tr('cat_$cat')),
+                        label: Text(
+                          _catLabel(cat, loc),
+                          style: TextStyle(
+                            color: _selectedCategory == cat
+                                ? Colors.white
+                                : (isDark
+                                    ? AppColors.darkTextPrimary
+                                    : AppColors.lightTextPrimary),
+                            fontWeight: _selectedCategory == cat
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                        ),
                         selected: _selectedCategory == cat,
                         onSelected: (_) =>
                             setState(() => _selectedCategory = cat),
@@ -249,51 +322,40 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     required bool isDark,
   }) {
     return Container(
-      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? [color.withValues(alpha: 0.2), AppColors.darkSurface]
-              : [color.withValues(alpha: 0.12), AppColors.white],
-        ),
+        color: isDark ? AppColors.darkSurface : AppColors.white,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: color.withValues(alpha: isDark ? 0.45 : 0.35),
+          color: isDark ? AppColors.darkCardBorder : AppColors.lightCardBorder,
+          width: 1,
         ),
       ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(height: 4, width: double.infinity, color: color),
-          Padding(
-            padding: const EdgeInsets.all(13),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                    color: color,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: isDark
-                        ? AppColors.darkTextSecondary
-                        : AppColors.lightTextSecondary,
-                  ),
-                ),
-              ],
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.2,
+              color: isDark
+                  ? AppColors.darkTextPrimary
+                  : AppColors.lightTextPrimary,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: isDark
+                  ? AppColors.darkTextSecondary
+                  : AppColors.lightTextSecondary,
             ),
           ),
         ],
@@ -309,13 +371,15 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     bool isDark,
     dynamic plotState,
   ) {
-    final accent = _cardPalette[index % _cardPalette.length];
-    final linkedPlot = doc.plotId != null
-        ? plotState.plotsList
-            .where((p) => p.id == doc.plotId)
-            .map((p) => p.name as String)
-            .firstOrNull
-        : null;
+    String? linkedPlot;
+    if (doc.plotId != null) {
+      for (final p in plotState.plotsList) {
+        if (p.id == doc.plotId) {
+          linkedPlot = p.name as String?;
+          break;
+        }
+      }
+    }
 
     Color statusColor;
     String statusText;
@@ -334,33 +398,28 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
       statusText = loc.tr('renewal_no_expiry');
     }
 
+    final grad = _headerGradients[index % _headerGradients.length];
+    final accent = grad.first;
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
+      margin: const EdgeInsets.only(bottom: 12),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? [accent.withValues(alpha: 0.16), AppColors.darkSurface]
-              : [accent.withValues(alpha: 0.09), AppColors.white],
-        ),
+        color: isDark ? AppColors.darkSurface : AppColors.white,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: accent.withValues(alpha: isDark ? 0.45 : 0.35),
-          width: 1.2,
+          color: isDark ? AppColors.darkCardBorder : AppColors.lightCardBorder,
+          width: 1,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            height: 4,
+            height: 5,
             width: double.infinity,
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [accent, accent.withValues(alpha: 0.55)],
-              ),
+              gradient: LinearGradient(colors: grad),
             ),
           ),
           Padding(
@@ -372,16 +431,15 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(10),
+                      width: 42,
+                      height: 42,
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [accent, accent.withValues(alpha: 0.75)],
-                        ),
+                        color: accent.withValues(alpha: isDark ? 0.22 : 0.12),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(
-                        Icons.description_rounded,
-                        color: Colors.white,
+                      child: Icon(
+                        Icons.description_outlined,
+                        color: accent,
                         size: 20,
                       ),
                     ),
@@ -392,17 +450,20 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                         children: [
                           Text(
                             doc.title,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: isDark
+                                  ? AppColors.darkTextPrimary
+                                  : AppColors.lightTextPrimary,
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 3),
                           Text(
-                            loc.tr('cat_${doc.category}'),
+                            _catLabel(doc.category, loc),
                             style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
                               color: accent,
                             ),
                           ),
@@ -413,7 +474,13 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                       visualDensity: VisualDensity.compact,
                       onPressed: () =>
                           AddDocumentModal.show(context, docToEdit: doc),
-                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      icon: Icon(
+                        Icons.edit_outlined,
+                        size: 18,
+                        color: isDark
+                            ? AppColors.darkTextSecondary
+                            : AppColors.lightTextSecondary,
+                      ),
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
@@ -433,17 +500,17 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 9, vertical: 4),
+                          horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: statusColor,
-                        borderRadius: BorderRadius.circular(8),
+                        color: statusColor.withValues(alpha: isDark ? 0.22 : 0.12),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
                         statusText,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: statusColor,
                         ),
                       ),
                     ),
@@ -465,16 +532,13 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                   const SizedBox(height: 12),
                   InkWell(
                     onTap: () => _showDocumentViewer(context, doc, loc),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(12),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
+                          horizontal: 14, vertical: 9),
                       decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: accent.withValues(alpha: 0.28),
-                        ),
+                        color: accent.withValues(alpha: isDark ? 0.22 : 0.10),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -482,8 +546,8 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                           Icon(
                             doc.mimeType?.startsWith('image/') == true ||
                                     doc.fileDataUrl!.startsWith('data:image')
-                                ? Icons.image_outlined
-                                : Icons.picture_as_pdf_outlined,
+                            ? Icons.image_outlined
+                            : Icons.picture_as_pdf_outlined,
                             size: 16,
                             color: accent,
                           ),
@@ -491,7 +555,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                           Text(
                             loc.tr('view_attachment'),
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w700,
                               color: accent,
                             ),
@@ -623,6 +687,16 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                         ),
                       ),
                       IconButton(
+                        icon: const Icon(Icons.share_rounded),
+                        tooltip: 'Share',
+                        onPressed: () => _shareDocument(context, doc),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.download_rounded),
+                        tooltip: 'Download',
+                        onPressed: () => _downloadDocument(context, doc),
+                      ),
+                      IconButton(
                         icon: const Icon(Icons.close_rounded),
                         onPressed: () => Navigator.of(ctx).pop(),
                       ),
@@ -655,7 +729,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        loc.tr('cat_${doc.category}'),
+                        _catLabel(doc.category, loc),
                         style: const TextStyle(
                             fontSize: 11, fontWeight: FontWeight.w700),
                       ),
@@ -703,6 +777,16 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                             fontSize: 15, fontWeight: FontWeight.w800),
                         overflow: TextOverflow.ellipsis,
                       ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.share_rounded),
+                      tooltip: 'Share',
+                      onPressed: () => _shareDocument(context, doc),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.download_rounded),
+                      tooltip: 'Download',
+                      onPressed: () => _downloadDocument(context, doc),
                     ),
                     IconButton(
                       icon: const Icon(Icons.close_rounded),
@@ -769,7 +853,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                     style: const TextStyle(fontSize: 12)),
                 const SizedBox(height: 6),
               ],
-              Text('Category: ${loc.tr('cat_${doc.category}')}',
+              Text('Category: ${_catLabel(doc.category, loc)}',
                   style: const TextStyle(fontSize: 12)),
             ],
           ),
@@ -778,8 +862,118 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
               onPressed: () => Navigator.of(ctx).pop(),
               child: Text(loc.tr('cancel')),
             ),
+            if (doc.fileDataUrl != null && doc.fileDataUrl!.isNotEmpty) ...[
+              OutlinedButton.icon(
+                onPressed: () => _shareDocument(context, doc),
+                icon: const Icon(Icons.share_rounded, size: 18),
+                label: const Text('Share'),
+              ),
+              ElevatedButton.icon(
+                onPressed: () => _downloadDocument(context, doc),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: const Text('Download'),
+              ),
+            ],
           ],
         ),
+      );
+    }
+  }
+
+  String _resolveAttachmentFileName(FarmDocumentModel doc) {
+    final raw = doc.fileDataUrl ?? '';
+    String fileName = (doc.fileName ?? '').trim();
+    if (fileName.isEmpty) {
+      final safeTitle =
+          doc.title.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+      final ext = raw.startsWith('data:application/pdf')
+          ? 'pdf'
+          : raw.startsWith('data:image/png')
+              ? 'png'
+              : raw.startsWith('data:image/')
+                  ? 'jpg'
+                  : 'bin';
+      fileName = '${safeTitle.isEmpty ? 'document' : safeTitle}.$ext';
+    }
+    return fileName;
+  }
+
+  Future<void> _shareDocument(
+    BuildContext context,
+    FarmDocumentModel doc,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (doc.fileDataUrl == null || doc.fileDataUrl!.isEmpty) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('No attachment available to share')),
+      );
+      return;
+    }
+    try {
+      final raw = doc.fileDataUrl!;
+      final base64Str = raw.contains(',') ? raw.split(',').last : raw;
+      final Uint8List bytes = base64Decode(base64Str);
+      final fileName = _resolveAttachmentFileName(doc);
+      final file = File('${Directory.systemTemp.path}/$fileName');
+      await file.writeAsBytes(bytes, flush: true);
+
+      String? mimeType = doc.mimeType;
+      if ((mimeType == null || mimeType.isEmpty) && raw.startsWith('data:')) {
+        final match = RegExp(r'^data:([^;]+);').firstMatch(raw);
+        mimeType = match?.group(1);
+      }
+
+      Rect? origin;
+      if (context.mounted) {
+        final box = context.findRenderObject() as RenderBox?;
+        if (box != null && box.hasSize) {
+          origin = box.localToGlobal(Offset.zero) & box.size;
+        }
+      }
+
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: mimeType, name: fileName)],
+          text: doc.title,
+          sharePositionOrigin: origin,
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Share failed: $e')),
+      );
+    }
+  }
+
+  Future<void> _downloadDocument(
+    BuildContext context,
+    FarmDocumentModel doc,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (doc.fileDataUrl == null || doc.fileDataUrl!.isEmpty) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('No attachment available to download')),
+      );
+      return;
+    }
+    try {
+      final raw = doc.fileDataUrl!;
+      final base64Str = raw.contains(',') ? raw.split(',').last : raw;
+      final Uint8List bytes = base64Decode(base64Str);
+      final fileName = _resolveAttachmentFileName(doc);
+      final savedPath = await FilePicker.saveFile(
+        dialogTitle: 'Save Attachment',
+        fileName: fileName,
+        bytes: bytes,
+      );
+      if (savedPath != null && savedPath.isNotEmpty) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Saved: $fileName')),
+        );
+      }
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Download failed: $e')),
       );
     }
   }

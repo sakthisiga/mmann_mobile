@@ -642,9 +642,16 @@ class _FarmMapScreenState extends ConsumerState<FarmMapScreen> {
   }
 
   Widget _pipeChip(String id, String label) {
+    final isSelected = _pipeSize == id;
     return ChoiceChip(
-      selected: _pipeSize == id,
-      label: Text(label, style: const TextStyle(fontSize: 12)),
+      selected: isSelected,
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          color: isSelected ? Colors.white : null,
+        ),
+      ),
       onSelected: (_) => setState(() => _pipeSize = id),
     );
   }
@@ -656,9 +663,16 @@ class _FarmMapScreenState extends ConsumerState<FarmMapScreen> {
       label: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16),
+          Icon(
+            icon,
+            size: 16,
+            color: selected ? Colors.white : null,
+          ),
           const SizedBox(width: 4),
-          Text(label),
+          Text(
+            label,
+            style: TextStyle(color: selected ? Colors.white : null),
+          ),
         ],
       ),
       onSelected: (_) {

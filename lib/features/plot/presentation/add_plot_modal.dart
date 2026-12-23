@@ -338,7 +338,12 @@ class _AddPlotModalState extends ConsumerState<AddPlotModal> {
                       loc.tr('irr_$irr'),
                       style: TextStyle(
                         fontSize: 12,
-                        fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                        color: selected
+                            ? Colors.white
+                            : (isDark
+                                ? AppColors.darkTextPrimary
+                                : AppColors.lightTextPrimary),
                       ),
                     ),
                     selected: selected,
@@ -368,19 +373,55 @@ class _AddPlotModalState extends ConsumerState<AddPlotModal> {
                 runSpacing: 8,
                 children: [
                   ChoiceChip(
-                    label: Text(loc.tr('tenure_owned')),
+                    label: Text(
+                      loc.tr('tenure_owned'),
+                      style: TextStyle(
+                        color: _selectedTenure == 'owned'
+                            ? Colors.white
+                            : (isDark
+                                ? AppColors.darkTextPrimary
+                                : AppColors.lightTextPrimary),
+                        fontWeight: _selectedTenure == 'owned'
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                      ),
+                    ),
                     selected: _selectedTenure == 'owned',
                     onSelected: (_) =>
                         setState(() => _selectedTenure = 'owned'),
                   ),
                   ChoiceChip(
-                    label: Text(loc.tr('tenure_leased_cash')),
+                    label: Text(
+                      loc.tr('tenure_leased_cash'),
+                      style: TextStyle(
+                        color: _selectedTenure == 'leased_cash'
+                            ? Colors.white
+                            : (isDark
+                                ? AppColors.darkTextPrimary
+                                : AppColors.lightTextPrimary),
+                        fontWeight: _selectedTenure == 'leased_cash'
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                      ),
+                    ),
                     selected: _selectedTenure == 'leased_cash',
                     onSelected: (_) =>
                         setState(() => _selectedTenure = 'leased_cash'),
                   ),
                   ChoiceChip(
-                    label: Text(loc.tr('tenure_leased_cropshare')),
+                    label: Text(
+                      loc.tr('tenure_leased_cropshare'),
+                      style: TextStyle(
+                        color: _selectedTenure == 'leased_cropshare'
+                            ? Colors.white
+                            : (isDark
+                                ? AppColors.darkTextPrimary
+                                : AppColors.lightTextPrimary),
+                        fontWeight: _selectedTenure == 'leased_cropshare'
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                      ),
+                    ),
                     selected: _selectedTenure == 'leased_cropshare',
                     onSelected: (_) =>
                         setState(() => _selectedTenure = 'leased_cropshare'),
