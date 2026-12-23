@@ -2,9 +2,17 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 class ApiEndpoints {
+  static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
+  static const String prodBaseUrl = 'https://api.maruthamann.in:8441';
   static const String port = String.fromEnvironment('API_PORT', defaultValue: '8088');
 
   static String get baseUrl {
+    if (_envBaseUrl.isNotEmpty) {
+      return _envBaseUrl;
+    }
+    if (kReleaseMode) {
+      return prodBaseUrl;
+    }
     if (kIsWeb) {
       return 'http://localhost:$port';
     }
