@@ -298,6 +298,135 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
     );
   }
 
+  Future<void> _openRoundDetailForIncome(String source) async {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    Map<String, dynamic>? matchedRound;
+    String matchedLabel = '';
+    String matchedCrop = '';
+
+    for (final c in _cropCycles) {
+      final cid = (c['id'] ?? '').toString();
+      if (cid.isEmpty) continue;
+      final cropName = (c['cropName'] ?? 'Crop').toString();
+      try {
+        final rRes = await ref.read(dioProvider).get('/v1/crop-cycles/$cid/rounds');
+        if (rRes.data is List) {
+          for (final raw in rRes.data) {
+            final r = Map<String, dynamic>.from(raw as Map);
+            final rNo = r['roundNo'] ?? 1;
+            final hDate = (r['harvestDate'] ?? '').toString();
+            String rLabel = 'Batch #$rNo';
+            if (hDate.length >= 10) {
+              final dt = DateTime.tryParse(hDate.substring(0, 10));
+              if (dt != null) rLabel = '${months[dt.month - 1]}-${dt.year} #$rNo';
+            }
+            final token = '$cropName — $rLabel';
+            if (source.contains(token) || source.contains(rLabel)) {
+              matchedRound = r;
+              matchedLabel = rLabel;
+              matchedCrop = cropName;
+              break;
+            }
+          }
+        }
+      } catch (_) {}
+      if (matchedRound != null) break;
+    }
+
+    if (!mounted) return;
+    if (matchedRound == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Harvest round details not found.')),
+      );
+      return;
+    }
+
+    final qty = double.tryParse('${matchedRound['quantity'] ?? 0}') ?? 0;
+    final unit = (matchedRound['unit'] ?? '').toString();
+    final saleAmt = double.tryParse('${matchedRound['saleAmount'] ?? 0}') ?? 0;
+    final rate = qty > 0 && saleAmt > 0 ? saleAmt / qty : 0.0;
+    final hDate = (matchedRound['harvestDate'] ?? '').toString();
+    final sDate = (matchedRound['saleDate'] ?? '').toString();
+    final notes = (matchedRound['notes'] ?? '').toString().trim();
+    final token = '$matchedCrop — $matchedLabel';
+    final payments = _incomes.where((i) {
+      final s = (i['source'] ?? '').toString();
+      return s.contains(token) || s.contains(matchedLabel);
+    }).toList();
+    final received = payments.fold<double>(0, (s, p) => s + ((p['amount'] as num?)?.toDouble() ?? 0));
+    final balance = (saleAmt - received) > 0 ? (saleAmt - received) : 0.0;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          '$matchedCrop — $matchedLabel',
+          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Harvest Date: $hDate', style: const TextStyle(fontSize: 12.5)),
+              if (sDate.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text('Sale Date: $sDate', style: const TextStyle(fontSize: 12.5)),
+              ],
+              const SizedBox(height: 4),
+              Text(
+                'Quantity: ${formatNum1(qty)} $unit${rate > 0 ? ' (@ ₹${formatNum1(rate)}/$unit)' : ''}',
+                style: const TextStyle(fontSize: 12.5),
+              ),
+              const SizedBox(height: 6),
+              Text('Sale Value: ${formatInr(saleAmt)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              Text('Received: ${formatInr(received)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF0D9488))),
+              Text(
+                balance <= 0.01 ? 'Status: Paid' : 'Balance: ${formatInr(balance)}',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: balance <= 0.01 ? const Color(0xFF059669) : const Color(0xFFD97706),
+                ),
+              ),
+              if (notes.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text('Notes: $notes', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+              ],
+              if (payments.isNotEmpty) ...[
+                const Divider(height: 18),
+                Text(
+                  'Payments (${payments.length})',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                ...payments.map((p) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '${p['date'] ?? ''}${(p['receivedFrom'] ?? '').toString().isNotEmpty ? ' · ${p['receivedFrom']}' : ''}',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          Text(
+                            formatInr(num.tryParse('${p['amount'] ?? 0}')),
+                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    )),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSummaryTab() {
     return PlotSummaryCharts(
       harvestLogs: _harvestLogs,
@@ -1058,6 +1187,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
     required void Function(int idx) onDelete,
     int visibleCount = 20,
     VoidCallback? onLoadMore,
+    Widget? Function(Map<String, dynamic> item)? extraActionBuilder,
   }) {
     final hasMore = items.length > visibleCount;
     final visibleEntries = items.asMap().entries.take(visibleCount);
@@ -1107,6 +1237,9 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (extraActionBuilder != null)
+                        if (extraActionBuilder(item) != null)
+                          extraActionBuilder(item)!,
                       IconButton(
                         icon: const Icon(Icons.edit_outlined, size: 19),
                         onPressed: () => onAddOrEdit(item, idx),
@@ -1657,9 +1790,24 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             titleBuilder: (m) => '${m['source']} · ${formatInr(num.tryParse('${m['amount'] ?? 0}'))}',
             subtitleBuilder: (m) => '${m['date']}${m['receivedFrom'] != null && m['receivedFrom'].toString().isNotEmpty ? ' · ${m['receivedFrom']}' : ''} ${m['notes'] ?? ''}',
             onAddOrEdit: ([existing, idx]) => _showIncomeDialog(existing, idx),
-            onDelete: (idx) => _deleteLog('incomes', _incomes[idx]),
+      onDelete: (idx) => _deleteLog('incomes', _incomes[idx]),
             visibleCount: _incomeVisible,
             onLoadMore: () => setState(() => _incomeVisible += 20),
+            extraActionBuilder: (item) {
+              final src = (item['source'] ?? '').toString();
+              if (!RegExp(r'[A-Z][a-z]{2}-\d{4}\s+#\d+').hasMatch(src)) {
+                return null;
+              }
+              return IconButton(
+                tooltip: 'View Round Details',
+                icon: const Icon(
+                  Icons.info_outline_rounded,
+                  size: 19,
+                  color: Color(0xFF1423C8),
+                ),
+                onPressed: () => _openRoundDetailForIncome(src),
+              );
+            },
           ),
         ),
       ],

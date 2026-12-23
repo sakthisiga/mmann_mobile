@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/utils/formatters.dart';
+import '../../plot/presentation/plot_summary_charts.dart';
 import '../state/farm_notifier.dart';
 
 class PortfolioAnalyticsWidget extends ConsumerStatefulWidget {
@@ -152,14 +153,77 @@ class _PortfolioAnalyticsWidgetState
 
   @override
   Widget build(BuildContext context) {
+    final farmState = ref.watch(farmNotifierProvider);
+    ref.listen(farmNotifierProvider, (prev, next) {
+      if ((prev?.farmsList.length ?? 0) != next.farmsList.length && !_loading) {
+        _load();
+      }
+    });
     final loc = AppLocalizations.of(context);
+
+    final header = Padding(
+      padding: const EdgeInsets.only(top: 24, bottom: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          const Expanded(
+            child: Text(
+              'Portfolio Progress, Financials & Activity Analytics',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+            ),
+          ),
+          IconButton(icon: const Icon(Icons.refresh, size: 18), onPressed: _load),
+        ],
+      ),
+    );
+
     if (_loading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 20),
-        child: Center(child: CircularProgressIndicator()),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          header,
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
       );
     }
-    if (_farms.isEmpty) return const SizedBox.shrink();
+
+    if (_farms.isEmpty) {
+      if (farmState.farmsList.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_loading && _farms.isEmpty) _load();
+        });
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          header,
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Analytics data not loaded yet.',
+                      style: TextStyle(fontSize: 12.5, color: Colors.grey),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _load,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Reload'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
 
     final yearSet = <String>{};
     void addYear(dynamic d) {
@@ -194,25 +258,6 @@ class _PortfolioAnalyticsWidgetState
     final fIncomes = _incomes.where((i) => matchesYear(i['date'])).toList();
     final fRounds = _rounds.where((r) => matchesYear(r['harvestDate'])).toList();
 
-    final totalHarv = fRounds.fold<double>(0, (s, r) => s + ((r['saleAmount'] as num?)?.toDouble() ?? 0));
-    final totalHarvReceived = fRounds.fold<double>(0, (s, r) => s + ((r['received'] as num?)?.toDouble() ?? 0));
-    final totalInc = fIncomes.fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0));
-    final totalExp = fExpenses.fold<double>(0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
-    final net = totalInc - totalExp;
-    final totalHrs = fActivities.fold<double>(0, (s, a) => s + _parseHours(a['duration']));
-
-    final Map<String, double> expByCat = {};
-    for (final e in fExpenses) {
-      final cat = (e['category'] ?? 'Other').toString();
-      expByCat[cat] = (expByCat[cat] ?? 0) + ((e['amount'] as num?)?.toDouble() ?? 0);
-    }
-
-    final Map<String, double> hrsByAct = {};
-    for (final a in fActivities) {
-      final type = (a['activityType'] ?? 'Watering').toString();
-      hrsByAct[type] = (hrsByAct[type] ?? 0) + _parseHours(a['duration']);
-    }
-
     final visiblePlots = _farmFilter == 'ALL'
         ? _plots
         : _plots.where((p) => p['farmId'] == _farmFilter).toList();
@@ -220,19 +265,7 @@ class _PortfolioAnalyticsWidgetState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 24),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Text(
-                loc.tr('pa_all_farms_overview'),
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1),
-              ),
-            ),
-            IconButton(icon: const Icon(Icons.refresh, size: 18), onPressed: _load),
-          ],
-        ),
+        header,
         if (availableYears.isNotEmpty) ...[
           const SizedBox(height: 6),
           Wrap(
@@ -278,184 +311,88 @@ class _PortfolioAnalyticsWidgetState
             ],
           ),
         ],
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _kpi(loc.tr('pa_harvest_value'), formatInr(totalHarv), const Color(0xFF1423C8)),
-            _kpi(loc.tr('pa_total_income'), formatInr(totalInc), const Color(0xFF0F9D58)),
-            _kpi(loc.tr('pa_total_expenses'), formatInr(totalExp), const Color(0xFF6B7280)),
-            _kpi(loc.tr('pa_net_profit'), formatInr(net), net >= 0 ? const Color(0xFF1423C8) : const Color(0xFFDC2626)),
-            _kpi(loc.tr('pa_activity_hours'), '${formatNum1(totalHrs)} hrs', const Color(0xFF0D0E12)),
-          ],
+        const SizedBox(height: 10),
+        PlotSummaryCharts(
+          harvestLogs: fRounds
+              .map((r) => {
+                    'estimatedValue': r['saleAmount'],
+                    'date': r['harvestDate'],
+                  })
+              .toList(),
+          expenses: fExpenses,
+          incomes: fIncomes,
+          activities: fActivities,
+          embedded: true,
         ),
-        const SizedBox(height: 14),
-        Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  loc.tr('harvest_sale_vs_received'),
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                ),
-                const SizedBox(height: 12),
-                if (totalHarv <= 0)
-                  const Text('-', style: TextStyle(color: Colors.grey))
-                else ...[
+        const SizedBox(height: 12),
+        Builder(builder: (context) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          final gridColor = isDark ? const Color(0xFF252B37) : const Color(0xFFE9ECF1);
+          final muted = isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
+          final labels = _farms.map((f) => (f['name'] ?? '').toString()).toList();
+          final incs = _farms
+              .map((f) => fIncomes
+                  .where((i) => i['farmId'] == f['id'])
+                  .fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0)))
+              .toList();
+          final exps = _farms
+              .map((f) => fExpenses
+                  .where((e) => e['farmId'] == f['id'])
+                  .fold<double>(0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0)))
+              .toList();
+
+          return Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(loc.tr('pa_harvest_value'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF6B7280))),
-                      Text(formatInr(totalHarv), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+                      Expanded(
+                        child: Text(
+                          loc.tr('pa_income_vs_exp_farm').toUpperCase(),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFF14B8A6), shape: BoxShape.circle)),
+                          const SizedBox(width: 4),
+                          Text(loc.tr('income'), style: const TextStyle(fontSize: 10.5)),
+                          const SizedBox(width: 8),
+                          Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFFF59E0B), shape: BoxShape.circle)),
+                          const SizedBox(width: 4),
+                          Text(loc.tr('expenses'), style: const TextStyle(fontSize: 10.5)),
+                        ],
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: const LinearProgressIndicator(
-                      value: 1.0,
-                      color: Color(0xFF1423C8),
-                      backgroundColor: Color(0xFFEBF3FD),
-                      minHeight: 8,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(loc.tr('pa_received_lbl'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF6B7280))),
-                      Text(formatInr(totalHarvReceived), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: (totalHarvReceived / totalHarv).clamp(0.0, 1.0),
-                      color: const Color(0xFF0D0E12),
-                      backgroundColor: const Color(0xFFD6E8FA),
-                      minHeight: 8,
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    height: 185,
+                    child: CustomPaint(
+                      size: Size.infinite,
+                      painter: _GroupedBarChartPainter(
+                        labels: labels,
+                        incomes: incs,
+                        expenses: exps,
+                        gridColor: gridColor,
+                        textColor: muted,
+                      ),
                     ),
                   ),
                 ],
-              ],
+              ),
             ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(loc.tr('pa_income_vs_exp_farm'), style: const TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 10),
-                ..._farms.map((f) {
-                  final fid = f['id'];
-                  final inc = fIncomes.where((i) => i['farmId'] == fid).fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0));
-                  final exp = fExpenses.where((e) => e['farmId'] == fid).fold<double>(0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
-                  final maxVal = (inc > exp ? inc : exp).clamp(1.0, double.infinity);
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('${f['name']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                            Text('${loc.tr('income')} ${formatInr(inc)} · ${loc.tr('expenses')} ${formatInr(exp)}', style: const TextStyle(fontSize: 11)),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        LinearProgressIndicator(value: inc / maxVal, color: Colors.teal, minHeight: 6),
-                        const SizedBox(height: 3),
-                        LinearProgressIndicator(value: exp / maxVal, color: Colors.amber, minHeight: 6),
-                      ],
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(loc.tr('pa_exp_by_cat'), style: const TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                if (expByCat.isEmpty)
-                  const Text('-', style: TextStyle(color: Colors.grey))
-                else
-                  ...expByCat.entries.map((e) {
-                    final pct = totalExp > 0 ? e.value / totalExp : 0.0;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(e.key, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                              Text('${formatInr(e.value)} (${(pct * 100).round()}%)', style: const TextStyle(fontSize: 12)),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          LinearProgressIndicator(value: pct, color: Colors.indigo, minHeight: 6),
-                        ],
-                      ),
-                    );
-                  }),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(loc.tr('pa_act_by_type'), style: const TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                if (hrsByAct.isEmpty)
-                  const Text('-', style: TextStyle(color: Colors.grey))
-                else
-                  ...hrsByAct.entries.map((e) {
-                    final pct = totalHrs > 0 ? e.value / totalHrs : 0.0;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(e.key, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                              Text('${formatNum1(e.value)} hrs (${(pct * 100).round()}%)', style: const TextStyle(fontSize: 12)),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          LinearProgressIndicator(value: pct, color: Colors.cyan, minHeight: 6),
-                        ],
-                      ),
-                    );
-                  }),
-              ],
-            ),
-          ),
-        ),
+          );
+        }),
         const SizedBox(height: 10),
         // Combined Interactive Farm & Plot Progress Table
         Card(
@@ -489,76 +426,182 @@ class _PortfolioAnalyticsWidgetState
                     });
                   },
                 ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: _progressView == 'farm'
-                      ? DataTable(
-                          columnSpacing: 16,
-                          columns: [
-                            DataColumn(label: Text(loc.tr('pa_col_farm'))),
-                            DataColumn(label: Text(loc.tr('pa_col_plots')), numeric: true),
-                            DataColumn(label: Text(loc.tr('pa_col_cycles')), numeric: true),
-                            DataColumn(label: Text(loc.tr('expenses')), numeric: true),
-                            DataColumn(label: Text(loc.tr('income')), numeric: true),
-                            DataColumn(label: Text(loc.tr('pa_col_net_profit')), numeric: true),
-                          ],
-                          rows: _farms
-                              .where((f) => _farmFilter == 'ALL' || f['id'] == _farmFilter)
-                              .map((f) {
-                            final fid = f['id'];
-                            final pCount = _plots.where((p) => p['farmId'] == fid).length;
-                            final cCount = _cycles.where((c) => c['farmId'] == fid).length;
-                            final exp = fExpenses.where((e) => e['farmId'] == fid).fold<double>(0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
-                            final inc = fIncomes.where((i) => i['farmId'] == fid).fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0));
-                            final fNet = inc - exp;
-                            return DataRow(
-                              onSelectChanged: (_) => setState(() {
-                                _farmFilter = '$fid';
-                                _progressView = 'plot';
-                              }),
-                              cells: [
-                                DataCell(Text('${f['name']}', style: const TextStyle(fontWeight: FontWeight.bold))),
-                                DataCell(Text('$pCount')),
-                                DataCell(Text('$cCount')),
-                                DataCell(Text(formatInr(exp))),
-                                DataCell(Text(formatInr(inc))),
-                                DataCell(Text(formatInr(fNet))),
-                              ],
-                            );
-                          }).toList(),
-                        )
-                      : DataTable(
-                          columnSpacing: 16,
-                          columns: [
-                            DataColumn(label: Text(loc.tr('pa_col_plot'))),
-                            DataColumn(label: Text(loc.tr('pa_col_act_hrs')), numeric: true),
-                            DataColumn(label: Text(loc.tr('expenses')), numeric: true),
-                            DataColumn(label: Text(loc.tr('income')), numeric: true),
-                            DataColumn(label: Text(loc.tr('pa_col_net_profit')), numeric: true),
-                          ],
-                          rows: visiblePlots.map((p) {
-                            final pid = p['id'];
-                            final hrs = fActivities.where((a) => a['plotId'] == pid).fold<double>(0, (s, a) => s + _parseHours(a['duration']));
-                            final exp = fExpenses.where((e) => e['plotId'] == pid).fold<double>(0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
-                            final inc = fIncomes.where((i) => i['plotId'] == pid).fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0));
-                            final pNet = inc - exp;
-                            return DataRow(cells: [
-                              DataCell(Text('${p['name']}')),
-                              DataCell(Text(formatNum1(hrs))),
-                              DataCell(Text(formatInr(exp))),
-                              DataCell(Text(formatInr(inc))),
-                              DataCell(Text(formatInr(pNet))),
-                            ]);
-                          }).toList(),
-                        ),
-                ),
+                const SizedBox(height: 12),
+                if (_progressView == 'farm')
+                  ..._farms
+                      .where((f) => _farmFilter == 'ALL' || f['id'] == _farmFilter)
+                      .map((f) {
+                    final fid = f['id'];
+                    final pCount = _plots.where((p) => p['farmId'] == fid).length;
+                    final cCount = _cycles.where((c) => c['farmId'] == fid).length;
+                    final exp = fExpenses
+                        .where((e) => e['farmId'] == fid)
+                        .fold<double>(0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
+                    final inc = fIncomes
+                        .where((i) => i['farmId'] == fid)
+                        .fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0));
+                    return _buildProgressRowCard(
+                      title: '${f['name']}',
+                      meta: '$pCount plots · $cCount cycles',
+                      income: inc,
+                      expense: exp,
+                      loc: loc,
+                      onTap: () => setState(() {
+                        _farmFilter = '$fid';
+                        _progressView = 'plot';
+                      }),
+                    );
+                  })
+                else
+                  ...visiblePlots.map((p) {
+                    final pid = p['id'];
+                    final hrs = fActivities
+                        .where((a) => a['plotId'] == pid)
+                        .fold<double>(0, (s, a) => s + _parseHours(a['duration']));
+                    final exp = fExpenses
+                        .where((e) => e['plotId'] == pid)
+                        .fold<double>(0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
+                    final inc = fIncomes
+                        .where((i) => i['plotId'] == pid)
+                        .fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0));
+                    return _buildProgressRowCard(
+                      title: '${p['name']}',
+                      meta: '${formatNum1(hrs)} hrs',
+                      income: inc,
+                      expense: exp,
+                      loc: loc,
+                    );
+                  }),
               ],
             ),
           ),
         ),
         const SizedBox(height: 90),
       ],
+    );
+  }
+
+  Widget _buildProgressRowCard({
+    required String title,
+    required String meta,
+    required double income,
+    required double expense,
+    required AppLocalizations loc,
+    VoidCallback? onTap,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final net = income - expense;
+    final isProfit = net >= 0;
+    final total = (income + expense).clamp(1.0, double.infinity);
+    final incRatio = (income / total).clamp(0.0, 1.0);
+    final border = isDark ? const Color(0xFF252B37) : const Color(0xFFE9ECF1);
+    final muted = isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
+    final ink = isDark ? const Color(0xFFF4F5F7) : const Color(0xFF0D0E12);
+    final netColor = isProfit ? const Color(0xFF059669) : const Color(0xFFDC2626);
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E2430) : const Color(0xFFF9FAFB),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        meta,
+                        style: TextStyle(fontSize: 11, color: muted),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: netColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${isProfit ? '+' : ''}${formatInr(net)}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: netColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 9),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox(
+                height: 6,
+                child: Row(
+                  children: [
+                    if (income > 0)
+                      Expanded(
+                        flex: (incRatio * 1000).round().clamp(1, 1000),
+                        child: Container(color: const Color(0xFF14B8A6)),
+                      ),
+                    if (expense > 0)
+                      Expanded(
+                        flex: ((1 - incRatio) * 1000).round().clamp(1, 1000),
+                        child: Container(color: const Color(0xFFF59E0B)),
+                      ),
+                    if (income == 0 && expense == 0)
+                      Expanded(child: Container(color: border)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 7),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '${loc.tr('income')}: ${formatInr(income)}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF0D9488),
+                  ),
+                ),
+                Text(
+                  '${loc.tr('expenses')}: ${formatInr(expense)}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFD97706),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -581,4 +624,94 @@ class _PortfolioAnalyticsWidgetState
       ),
     );
   }
+}
+
+class _GroupedBarChartPainter extends CustomPainter {
+  final List<String> labels;
+  final List<double> incomes;
+  final List<double> expenses;
+  final Color gridColor;
+  final Color textColor;
+
+  _GroupedBarChartPainter({
+    required this.labels,
+    required this.incomes,
+    required this.expenses,
+    required this.gridColor,
+    required this.textColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (labels.isEmpty) return;
+    const leftPad = 42.0;
+    const bottomPad = 28.0;
+    const topPad = 10.0;
+    final chartW = size.width - leftPad - 8;
+    final chartH = size.height - bottomPad - topPad;
+
+    double maxVal = 0;
+    for (final v in incomes) {
+      if (v > maxVal) maxVal = v;
+    }
+    for (final v in expenses) {
+      if (v > maxVal) maxVal = v;
+    }
+    if (maxVal <= 0) maxVal = 100;
+
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1;
+
+    for (var i = 0; i <= 4; i++) {
+      final y = topPad + (chartH * i / 4);
+      canvas.drawLine(Offset(leftPad, y), Offset(leftPad + chartW, y), gridPaint);
+      final val = maxVal * (1 - i / 4);
+      final lbl = val >= 1000 ? '${(val / 1000).toStringAsFixed(0)}k' : val.toStringAsFixed(0);
+      final tp = TextPainter(
+        text: TextSpan(text: '₹$lbl', style: TextStyle(fontSize: 9, color: textColor)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(leftPad - tp.width - 6, y - tp.height / 2));
+    }
+
+    final groupW = chartW / labels.length;
+    final barW = (groupW * 0.28).clamp(6.0, 20.0);
+    const gap = 3.0;
+    final incPaint = Paint()..color = const Color(0xFF14B8A6);
+    final expPaint = Paint()..color = const Color(0xFFF59E0B);
+
+    for (var i = 0; i < labels.length; i++) {
+      final cx = leftPad + groupW * i + groupW / 2;
+      final incH = (incomes[i] / maxVal) * chartH;
+      final expH = (expenses[i] / maxVal) * chartH;
+
+      if (incH > 0) {
+        final r = RRect.fromRectAndCorners(
+          Rect.fromLTWH(cx - barW - gap / 2, topPad + chartH - incH, barW, incH),
+          topLeft: const Radius.circular(5),
+          topRight: const Radius.circular(5),
+        );
+        canvas.drawRRect(r, incPaint);
+      }
+      if (expH > 0) {
+        final r = RRect.fromRectAndCorners(
+          Rect.fromLTWH(cx + gap / 2, topPad + chartH - expH, barW, expH),
+          topLeft: const Radius.circular(5),
+          topRight: const Radius.circular(5),
+        );
+        canvas.drawRRect(r, expPaint);
+      }
+
+      final shortName = labels[i].length > 8 ? '${labels[i].substring(0, 7)}…' : labels[i];
+      final tp = TextPainter(
+        text: TextSpan(text: shortName, style: TextStyle(fontSize: 9, color: textColor)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset((cx - tp.width / 2).clamp(leftPad, size.width - tp.width), size.height - 18));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GroupedBarChartPainter old) => true;
 }

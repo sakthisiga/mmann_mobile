@@ -11,6 +11,7 @@ class PlotSummaryCharts extends ConsumerStatefulWidget {
   final List<Map<String, dynamic>> incomes;
   final List<Map<String, dynamic>> activities;
   final List<Map<String, dynamic>> cropCycles;
+  final bool embedded;
 
   const PlotSummaryCharts({
     super.key,
@@ -19,6 +20,7 @@ class PlotSummaryCharts extends ConsumerStatefulWidget {
     required this.incomes,
     required this.activities,
     this.cropCycles = const [],
+    this.embedded = false,
   });
 
   @override
@@ -228,7 +230,9 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
     final profitPct = totalInc > 0 ? ((net / totalInc) * 100).round() : 0;
 
     return ListView(
-      padding: const EdgeInsets.all(14),
+      shrinkWrap: widget.embedded,
+      physics: widget.embedded ? const NeverScrollableScrollPhysics() : null,
+      padding: widget.embedded ? EdgeInsets.zero : const EdgeInsets.all(14),
       children: [
         // 5 KPI Summary Cards
         GridView.count(
@@ -488,11 +492,12 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
                   ),
                 ),
         ),
-        const SizedBox(height: 12),
-
-        // Harvest & Payment Status Table
-        _buildHarvestPaymentSection(cardBg, border, ink, muted),
-        const SizedBox(height: 20),
+        if (!widget.embedded) ...[
+          const SizedBox(height: 12),
+          // Harvest & Payment Status Table
+          _buildHarvestPaymentSection(cardBg, border, ink, muted),
+          const SizedBox(height: 20),
+        ],
       ],
     );
   }
