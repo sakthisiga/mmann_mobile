@@ -509,38 +509,76 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
     setState(() => _loading = true);
     try {
       final dio = ref.read(dioProvider);
-      await ref.read(farmNotifierProvider.notifier).loadFarms();
-      await ref.read(plotNotifierProvider.notifier).loadPlots();
+      // Load farms, plots, and autocomplete settings in parallel.
+      final settingsFuture = dio
+          .get('/v1/settings/autocomplete')
+          .then((sRes) => sRes.data is List
+              ? List<Map<String, dynamic>>.from(sRes.data)
+              : <Map<String, dynamic>>[])
+          .catchError((_) => <Map<String, dynamic>>[]);
+
+      await Future.wait([
+        ref.read(farmNotifierProvider.notifier).loadFarms(),
+        ref.read(plotNotifierProvider.notifier).loadPlots(),
+      ]);
       final farms = ref.read(farmNotifierProvider).farmsList;
       final plots = ref.read(plotNotifierProvider).plotsList;
 
       final Map<String, List<Map<String, dynamic>>> cyclesByPlot = {};
       final List<Map<String, dynamic>> allCycles = [];
-      for (final f in farms) {
+      final cycleResponses = await Future.wait(farms.map((f) async {
         try {
           final res = await dio.get('/v1/farms/${f.id}/crop-cycles');
-          if (res.data is List) {
-            for (final raw in res.data) {
-              final cyc = Map<String, dynamic>.from(raw);
-              final pid = cyc['plotId']?.toString();
-              if (pid != null && cyc['id'] != null) {
-                allCycles.add(cyc);
-                cyclesByPlot.putIfAbsent(pid, () => []).add(cyc);
-              }
-            }
+          return res.data is List ? res.data as List : const [];
+        } catch (_) {
+          return const [];
+        }
+      }));
+      for (final list in cycleResponses) {
+        for (final raw in list) {
+          final cyc = Map<String, dynamic>.from(raw);
+          final pid = cyc['plotId']?.toString();
+          if (pid != null && cyc['id'] != null) {
+            allCycles.add(cyc);
+            cyclesByPlot.putIfAbsent(pid, () => []).add(cyc);
           }
-        } catch (_) {}
+        }
       }
 
+      final plotIdsWithCycles = allCycles.map((c) => c['plotId'].toString()).toSet();
       final Map<String, List<Map<String, dynamic>>> incomesByPlot = {};
-      for (final pid in allCycles.map((c) => c['plotId'].toString()).toSet()) {
+
+      // Fetch plot activities and harvest rounds in parallel.
+      final actResponsesFuture = Future.wait(plotIdsWithCycles.map((pid) async {
         try {
           final actRes = await dio.get('/v1/plots/$pid/activities');
-          if (actRes.data is Map && actRes.data['incomes'] is List) {
-            incomesByPlot[pid] = List<Map<String, dynamic>>.from(actRes.data['incomes']);
-          }
-        } catch (_) {}
+          final incs = (actRes.data is Map && actRes.data['incomes'] is List)
+              ? List<Map<String, dynamic>>.from(actRes.data['incomes'])
+              : <Map<String, dynamic>>[];
+          return MapEntry(pid, incs);
+        } catch (_) {
+          return MapEntry(pid, <Map<String, dynamic>>[]);
+        }
+      }));
+
+      final roundResponsesFuture = Future.wait(allCycles.map((cyc) async {
+        final cid = cyc['id'].toString();
+        try {
+          final rRes = await dio.get('/v1/crop-cycles/$cid/rounds');
+          return MapEntry(cid, rRes.data is List ? rRes.data as List : const []);
+        } catch (_) {
+          return MapEntry(cid, const []);
+        }
+      }));
+
+      final phase2 = await Future.wait([actResponsesFuture, roundResponsesFuture, settingsFuture]);
+      for (final entry in (phase2[0] as List<MapEntry<String, List<Map<String, dynamic>>>>)) {
+        incomesByPlot[entry.key] = entry.value;
       }
+      final rawRoundsByCycle = <String, List>{
+        for (final entry in (phase2[1] as List<MapEntry<String, List>>)) entry.key: entry.value,
+      };
+      final List<Map<String, dynamic>> settings = phase2[2] as List<Map<String, dynamic>>;
 
       final Map<String, List<_SelectableRound>> roundsByCycle = {};
       final List<_SelectableRound> allRoundsFlat = [];
@@ -549,49 +587,37 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
         final pid = cyc['plotId'].toString();
         final cname = (cyc['cropName'] ?? 'Crop').toString();
         final plotIncomes = incomesByPlot[pid] ?? [];
-        try {
-          final rRes = await dio.get('/v1/crop-cycles/$cid/rounds');
-          if (rRes.data is List) {
-            roundsByCycle[cid] = (rRes.data as List).map((raw) {
-              final r = Map<String, dynamic>.from(raw);
-              final rLabel = _formatRoundLabel(r);
-              final oldToken = '$cname — Round ${r['roundNo']}';
-              final newToken = '$cname — $rLabel';
-              double received = 0;
-              for (final inc in plotIncomes) {
-                final src = (inc['source'] ?? '').toString();
-                if (src.contains(newToken) || src.contains(oldToken)) {
-                  received += double.tryParse('${inc['amount'] ?? 0}') ?? 0;
-                }
-              }
-              final saleAmt = double.tryParse('${r['saleAmount'] ?? 0}') ?? 0;
-              final balAmt = (saleAmt - received) > 0 ? (saleAmt - received) : 0.0;
-              return _SelectableRound(
-                key: 'round::${r['id']}',
-                plotId: pid,
-                cycleId: cid,
-                roundId: r['id'].toString(),
-                cropName: cname,
-                roundLabel: rLabel,
-                harvestDate: (r['harvestDate'] ?? '').toString(),
-                qtyUnit: '${r['quantity'] ?? 0} ${r['unit'] ?? ''}',
-                saleAmount: saleAmt,
-                balanceAmount: balAmt,
-              );
-            }).toList();
-            allRoundsFlat.addAll(roundsByCycle[cid]!);
-            roundsByCycle[cid] = roundsByCycle[cid]!.where((r) => r.balanceAmount > 0).toList();
+        final rawList = rawRoundsByCycle[cid] ?? const [];
+        roundsByCycle[cid] = rawList.map((raw) {
+          final r = Map<String, dynamic>.from(raw);
+          final rLabel = _formatRoundLabel(r);
+          final oldToken = '$cname — Round ${r['roundNo']}';
+          final newToken = '$cname — $rLabel';
+          double received = 0;
+          for (final inc in plotIncomes) {
+            final src = (inc['source'] ?? '').toString();
+            if (src.contains(newToken) || src.contains(oldToken)) {
+              received += double.tryParse('${inc['amount'] ?? 0}') ?? 0;
+            }
           }
-        } catch (_) {}
+          final saleAmt = double.tryParse('${r['saleAmount'] ?? 0}') ?? 0;
+          final balAmt = (saleAmt - received) > 0 ? (saleAmt - received) : 0.0;
+          return _SelectableRound(
+            key: 'round::${r['id']}',
+            plotId: pid,
+            cycleId: cid,
+            roundId: r['id'].toString(),
+            cropName: cname,
+            roundLabel: rLabel,
+            harvestDate: (r['harvestDate'] ?? '').toString(),
+            qtyUnit: '${r['quantity'] ?? 0} ${r['unit'] ?? ''}',
+            saleAmount: saleAmt,
+            balanceAmount: balAmt,
+          );
+        }).toList();
+        allRoundsFlat.addAll(roundsByCycle[cid]!);
+        roundsByCycle[cid] = roundsByCycle[cid]!.where((r) => r.balanceAmount > 0).toList();
       }
-
-      List<Map<String, dynamic>> settings = [];
-      try {
-        final sRes = await dio.get('/v1/settings/autocomplete');
-        if (sRes.data is List) {
-          settings = List<Map<String, dynamic>>.from(sRes.data);
-        }
-      } catch (_) {}
 
       final farmMap = {for (final f in farms) f.id: f};
       final List<_SelectableCropNode> builtNodes = [];

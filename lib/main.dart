@@ -7,6 +7,7 @@ import 'core/localization/app_localizations.dart';
 import 'core/localization/locale_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
+import 'core/network/loading_provider.dart';
 import 'features/auth/presentation/phone_login_screen.dart';
 import 'features/auth/state/auth_notifier.dart';
 import 'features/farm/presentation/dashboard_screen.dart';
@@ -61,6 +62,9 @@ class MaruthamannApp extends ConsumerWidget {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: currentThemeMode,
+      builder: (context, child) => GlobalLoadingOverlay(
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: authState.isAuthenticated
           ? const DashboardScreen()
           : const PhoneLoginScreen(),

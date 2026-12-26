@@ -191,11 +191,15 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
 
   Future<void> _saveLocalLogs() async {}
 
+  bool _isSavingLog = false;
+
   Future<bool> _persistLog(
     String kind,
     Map<String, dynamic> entry, {
     String? existingId,
   }) async {
+    if (_isSavingLog) return false;
+    _isSavingLog = true;
     try {
       final dio = ref.read(dioProvider);
       final plotId = widget.plot.id;
@@ -213,6 +217,8 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
         );
       }
       return false;
+    } finally {
+      _isSavingLog = false;
     }
   }
 

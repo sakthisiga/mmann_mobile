@@ -62,76 +62,102 @@ class _PortfolioAnalyticsWidgetState
           ? List<Map<String, dynamic>>.from(pRes.data)
           : <Map<String, dynamic>>[];
 
+      // Fetch plot activities and farm crop cycles in parallel.
+      final plotActivitiesFutures = plots.map((p) async {
+        try {
+          final res = await dio.get('/v1/plots/${p['id']}/activities');
+          return (plot: p, data: res.data is Map ? Map<String, dynamic>.from(res.data) : null);
+        } catch (_) {
+          return (plot: p, data: null);
+        }
+      }).toList();
+
+      final farmCyclesFutures = farms.map((f) async {
+        try {
+          final cRes = await dio.get('/v1/farms/${f['id']}/crop-cycles');
+          return (farm: f, list: cRes.data is List ? cRes.data as List : const []);
+        } catch (_) {
+          return (farm: f, list: const []);
+        }
+      }).toList();
+
+      final phase1 = await Future.wait([
+        Future.wait(plotActivitiesFutures),
+        Future.wait(farmCyclesFutures),
+      ]);
+
+      final plotActResults = phase1[0] as List<({Map<String, dynamic> plot, Map<String, dynamic>? data})>;
+      final farmCycleResults = phase1[1] as List<({Map<String, dynamic> farm, List list})>;
+
       final acts = <Map<String, dynamic>>[];
       final exps = <Map<String, dynamic>>[];
       final incs = <Map<String, dynamic>>[];
-      for (final p in plots) {
-        try {
-          final res = await dio.get('/v1/plots/${p['id']}/activities');
-          if (res.data is Map) {
-            for (final a in (res.data['irrigation'] ?? [])) {
-              acts.add({...Map<String, dynamic>.from(a), 'plotId': p['id'], 'farmId': p['farmId'], 'plotName': p['name']});
-            }
-            for (final e in (res.data['expenses'] ?? [])) {
-              exps.add({...Map<String, dynamic>.from(e), 'plotId': p['id'], 'farmId': p['farmId'], 'plotName': p['name']});
-            }
-            for (final i in (res.data['incomes'] ?? [])) {
-              incs.add({...Map<String, dynamic>.from(i), 'plotId': p['id'], 'farmId': p['farmId'], 'plotName': p['name']});
-            }
-          }
-        } catch (_) {}
+      for (final entry in plotActResults) {
+        final data = entry.data;
+        if (data == null) continue;
+        final p = entry.plot;
+        for (final a in (data['irrigation'] ?? [])) {
+          acts.add({...Map<String, dynamic>.from(a), 'plotId': p['id'], 'farmId': p['farmId'], 'plotName': p['name']});
+        }
+        for (final e in (data['expenses'] ?? [])) {
+          exps.add({...Map<String, dynamic>.from(e), 'plotId': p['id'], 'farmId': p['farmId'], 'plotName': p['name']});
+        }
+        for (final i in (data['incomes'] ?? [])) {
+          incs.add({...Map<String, dynamic>.from(i), 'plotId': p['id'], 'farmId': p['farmId'], 'plotName': p['name']});
+        }
       }
 
       final cycles = <Map<String, dynamic>>[];
-      for (final f in farms) {
-        try {
-          final cRes = await dio.get('/v1/farms/${f['id']}/crop-cycles');
-          if (cRes.data is List) {
-            for (final c in cRes.data) {
-              cycles.add({...Map<String, dynamic>.from(c), 'farmName': f['name']});
-            }
-          }
-        } catch (_) {}
+      for (final entry in farmCycleResults) {
+        for (final c in entry.list) {
+          cycles.add({...Map<String, dynamic>.from(c), 'farmName': entry.farm['name']});
+        }
       }
 
-      final rounds = <Map<String, dynamic>>[];
-      for (final c in cycles) {
+      // Fetch harvest rounds for all cycles in parallel.
+      final roundResults = await Future.wait(cycles.map((c) async {
         try {
           final rRes = await dio.get('/v1/crop-cycles/${c['id']}/rounds');
-          if (rRes.data is List) {
-            for (final raw in rRes.data) {
-              final r = Map<String, dynamic>.from(raw);
-              final sale = double.tryParse('${r['saleAmount'] ?? 0}') ?? 0;
-              final roundNo = r['roundNo'] ?? 1;
-              final cropName = (c['cropName'] ?? '').toString();
-              final oldToken = '$cropName — Round $roundNo';
-              final hDate = (r['harvestDate'] ?? '').toString();
-              String rLabel = 'Batch #$roundNo';
-              if (hDate.length >= 10) {
-                final dt = DateTime.tryParse(hDate.substring(0, 10));
-                if (dt != null) {
-                  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-                  rLabel = '${months[dt.month - 1]}-${dt.year} #$roundNo';
-                }
-              }
-              final newToken = '$cropName — $rLabel';
-              final received = incs
-                  .where((i) =>
-                      i['plotId'] == c['plotId'] &&
-                      ((i['source'] ?? '').toString().contains(newToken) ||
-                          (i['source'] ?? '').toString().contains(oldToken)))
-                  .fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0));
-              rounds.add({
-                ...r,
-                'plotId': c['plotId'],
-                'farmId': c['farmId'],
-                'cropName': c['cropName'],
-                'saleAmount': sale,
-                'received': received,
-              });
+          return (cycle: c, list: rRes.data is List ? rRes.data as List : const []);
+        } catch (_) {
+          return (cycle: c, list: const []);
+        }
+      }));
+
+      final rounds = <Map<String, dynamic>>[];
+      for (final entry in roundResults) {
+        final c = entry.cycle;
+        for (final raw in entry.list) {
+          final r = Map<String, dynamic>.from(raw);
+          final sale = double.tryParse('${r['saleAmount'] ?? 0}') ?? 0;
+          final roundNo = r['roundNo'] ?? 1;
+          final cropName = (c['cropName'] ?? '').toString();
+          final oldToken = '$cropName — Round $roundNo';
+          final hDate = (r['harvestDate'] ?? '').toString();
+          String rLabel = 'Batch #$roundNo';
+          if (hDate.length >= 10) {
+            final dt = DateTime.tryParse(hDate.substring(0, 10));
+            if (dt != null) {
+              const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+              rLabel = '${months[dt.month - 1]}-${dt.year} #$roundNo';
             }
           }
-        } catch (_) {}
+          final newToken = '$cropName — $rLabel';
+          final received = incs
+              .where((i) =>
+                  i['plotId'] == c['plotId'] &&
+                  ((i['source'] ?? '').toString().contains(newToken) ||
+                      (i['source'] ?? '').toString().contains(oldToken)))
+              .fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0));
+          rounds.add({
+            ...r,
+            'plotId': c['plotId'],
+            'farmId': c['farmId'],
+            'cropName': c['cropName'],
+            'saleAmount': sale,
+            'received': received,
+          });
+        }
       }
 
       if (mounted) {
