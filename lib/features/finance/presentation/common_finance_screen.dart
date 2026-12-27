@@ -110,6 +110,41 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
     _loadBulkEntries();
   }
 
+  String _roundDetailForItem(Map<String, dynamic> it) {
+    final src = (it['categoryOrSource'] ?? '').toString();
+    if (src.isEmpty) return '';
+    final plotId = (it['plotId'] ?? '').toString();
+    for (final r in _allRounds) {
+      if (plotId.isNotEmpty && r.plotId != plotId) continue;
+      final token = '${r.cropName} — ${r.roundLabel}';
+      if (src.contains(token) || src.contains(r.roundLabel)) {
+        final parts = r.qtyUnit.trim().split(' ');
+        final qty = double.tryParse(parts.isNotEmpty ? parts[0] : '0') ?? 0;
+        final unit = parts.length > 1 ? parts.sublist(1).join(' ') : '';
+        if (qty > 0 && r.saleAmount > 0) {
+          final perUnit = (r.saleAmount / qty).toStringAsFixed(r.saleAmount % qty == 0 ? 0 : 2);
+          return '${r.qtyUnit} · @ ₹$perUnit/$unit';
+        }
+        if (qty > 0) return r.qtyUnit;
+      }
+    }
+    return '';
+  }
+
+  double _roundBalanceForItem(Map<String, dynamic> it) {
+    final src = (it['categoryOrSource'] ?? '').toString();
+    if (src.isEmpty) return 0;
+    final plotId = (it['plotId'] ?? '').toString();
+    for (final r in _allRounds) {
+      if (plotId.isNotEmpty && r.plotId != plotId) continue;
+      final token = '${r.cropName} — ${r.roundLabel}';
+      if (src.contains(token) || src.contains(r.roundLabel)) {
+        return r.balanceAmount > 0.01 ? r.balanceAmount : 0;
+      }
+    }
+    return 0;
+  }
+
   Future<void> _loadBulkEntries() async {
     setState(() => _loadingEntries = true);
     try {
@@ -1491,9 +1526,27 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                                         style: const TextStyle(fontSize: 12),
                                       ),
                                       subtitle: isIncome && (it['categoryOrSource'] ?? '').toString().isNotEmpty
-                                          ? Text(
-                                              (it['categoryOrSource'] ?? '').toString(),
-                                              style: const TextStyle(fontSize: 11),
+                                          ? Text.rich(
+                                              TextSpan(
+                                                style: const TextStyle(fontSize: 11),
+                                                children: [
+                                                  TextSpan(
+                                                    text: () {
+                                                      final src = (it['categoryOrSource'] ?? '').toString();
+                                                      final rd = _roundDetailForItem(it);
+                                                      return rd.isNotEmpty ? '$src ($rd)' : src;
+                                                    }(),
+                                                  ),
+                                                  if (_roundBalanceForItem(it) > 0)
+                                                    TextSpan(
+                                                      text: ' · Balance: ${formatInr(_roundBalanceForItem(it))}',
+                                                      style: const TextStyle(
+                                                        color: Color(0xFFD97706),
+                                                        fontWeight: FontWeight.w700,
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
                                             )
                                           : null,
                                       trailing: Text(
@@ -1510,9 +1563,27 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                                     dense: true,
                                     title: Text('${it['plotName']} · $farmName'),
                                     subtitle: isIncome && (it['categoryOrSource'] ?? '').toString().isNotEmpty
-                                        ? Text(
-                                            (it['categoryOrSource'] ?? '').toString(),
-                                            style: const TextStyle(fontSize: 11),
+                                        ? Text.rich(
+                                            TextSpan(
+                                              style: const TextStyle(fontSize: 11),
+                                              children: [
+                                                TextSpan(
+                                                  text: () {
+                                                    final src = (it['categoryOrSource'] ?? '').toString();
+                                                    final rd = _roundDetailForItem(it);
+                                                    return rd.isNotEmpty ? '$src ($rd)' : src;
+                                                  }(),
+                                                ),
+                                                if (_roundBalanceForItem(it) > 0)
+                                                  TextSpan(
+                                                    text: ' · Balance: ${formatInr(_roundBalanceForItem(it))}',
+                                                    style: const TextStyle(
+                                                      color: Color(0xFFD97706),
+                                                      fontWeight: FontWeight.w700,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
                                           )
                                         : null,
                                     trailing: Text(
