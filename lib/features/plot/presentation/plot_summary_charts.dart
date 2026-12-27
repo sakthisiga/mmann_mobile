@@ -281,6 +281,27 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
             _kpiCard(loc.tr('i18n_total_expenses'), formatInr(totalExp), const Color(0xFFD97706), cardBg, border, ink, muted),
             _kpiCard(loc.tr('i18n_net_profit'), formatInr(net), net >= 0 ? const Color(0xFF059669) : const Color(0xFFDC2626), cardBg, border, ink, muted),
             _kpiCard(loc.tr('i18n_pending_balance'), formatInr(pending), const Color(0xFF1423C8), cardBg, border, ink, muted),
+            ...() {
+              int bearing = 0;
+              for (final c in widget.cropCycles) {
+                final cname = (c['cropName'] ?? '').toString().toLowerCase();
+                if (!cname.contains('coconut') && !cname.contains('தென்னை')) continue;
+                bearing += int.tryParse('${c['bearingTrees'] ?? 0}') ?? 0;
+              }
+              if (bearing <= 0) return const <Widget>[];
+              final perTree = net / bearing;
+              return [
+                _kpiCard(
+                  '${perTree >= 0 ? loc.tr('i18n_profit') : loc.tr('i18n_loss')} / Tree ($bearing)',
+                  formatInr(perTree),
+                  perTree >= 0 ? const Color(0xFF059669) : const Color(0xFFDC2626),
+                  cardBg,
+                  border,
+                  ink,
+                  muted,
+                ),
+              ];
+            }(),
           ],
         ),
         const SizedBox(height: 12),

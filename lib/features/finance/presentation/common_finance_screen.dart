@@ -355,13 +355,35 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                                 controller: itemCtrls[i],
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                 onChanged: (val) {
-                                  if (cap != null) {
-                                    final parsed = double.tryParse(val.trim()) ?? 0;
-                                    if (parsed > cap) {
-                                      itemCtrls[i].text = cap.toStringAsFixed(2);
+                                  double parsed = ((double.tryParse(val.trim()) ?? 0) * 100).round() / 100.0;
+                                  if (parsed < 0) parsed = 0;
+                                  if (cap != null && parsed > cap) {
+                                    parsed = cap;
+                                    itemCtrls[i].text = cap.toStringAsFixed(2);
+                                    itemCtrls[i].selection = TextSelection.fromPosition(
+                                      TextPosition(offset: itemCtrls[i].text.length),
+                                    );
+                                  }
+                                  if (isExpense && itemCtrls.length > 1) {
+                                    final total = ((double.tryParse(totalCtrl.text.trim()) ?? 0) * 100).round() / 100.0;
+                                    if (parsed > total) {
+                                      parsed = total;
+                                      itemCtrls[i].text = total.toStringAsFixed(2);
                                       itemCtrls[i].selection = TextSelection.fromPosition(
                                         TextPosition(offset: itemCtrls[i].text.length),
                                       );
+                                    }
+                                    final otherIdxs = [
+                                      for (int j = 0; j < itemCtrls.length; j++)
+                                        if (j != i) j
+                                    ];
+                                    final remaining = ((total - parsed) * 100).round() / 100.0;
+                                    final safeRem = remaining > 0 ? remaining : 0.0;
+                                    final base = ((safeRem / otherIdxs.length) * 100).floor() / 100.0;
+                                    final rem = ((safeRem - base * otherIdxs.length) * 100).round() / 100.0;
+                                    for (int k = 0; k < otherIdxs.length; k++) {
+                                      final share = k == otherIdxs.length - 1 ? base + rem : base;
+                                      itemCtrls[otherIdxs[k]].text = share.toStringAsFixed(2);
                                     }
                                   }
                                   setDialogState(() => dialogError = null);
