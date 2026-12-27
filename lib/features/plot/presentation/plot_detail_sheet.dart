@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/constants/farm_activities.dart';
 import '../../../core/network/dio_client.dart';
+import '../../settings/state/autocomplete_settings_provider.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/utils/formatters.dart';
 import '../../document/data/document_model.dart';
@@ -155,10 +156,10 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
 
   Future<void> _loadAutocompleteSettings() async {
     try {
-      final res = await ref.read(dioProvider).get('/v1/settings/autocomplete');
-      if (mounted && res.data is List) {
+      final items = await ref.read(autocompleteSettingsProvider.notifier).load();
+      if (mounted) {
         setState(() {
-          _autocompleteSettings = List<Map<String, dynamic>>.from(res.data);
+          _autocompleteSettings = items;
         });
       }
     } catch (_) {}
@@ -427,7 +428,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppLocalizations.of(ctx).tr('i18n_close'))),
         ],
       ),
     );
@@ -1076,7 +1077,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppLocalizations.of(ctx).tr('cancel'))),
             ElevatedButton(
               onPressed: () async {
                 final title = titleCtrl.text.trim();
@@ -1260,8 +1261,8 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                               title: const Text('Confirm Delete'),
                               content: const Text('Are you sure you want to delete this entry?'),
                               actions: [
-                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                                ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(AppLocalizations.of(ctx).tr('cancel'))),
+                                ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: Text(AppLocalizations.of(ctx).tr('i18n_delete'))),
                               ],
                             ),
                           );
@@ -1464,7 +1465,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
           ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppLocalizations.of(ctx).tr('cancel'))),
             ElevatedButton(
               onPressed: () async {
                 final errors = <String>[];
@@ -1601,7 +1602,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppLocalizations.of(ctx).tr('cancel'))),
             ElevatedButton(
               onPressed: () async {
                 final cropVal = cropOpts.isNotEmpty ? selectedCrop.trim() : cropCtrl.text.trim();
@@ -1727,7 +1728,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppLocalizations.of(ctx).tr('cancel'))),
             ElevatedButton(
               onPressed: () async {
                 final amt = double.tryParse(amtCtrl.text.trim());

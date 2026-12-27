@@ -17,6 +17,7 @@ class PortfolioAnalyticsWidget extends ConsumerStatefulWidget {
 class _PortfolioAnalyticsWidgetState
     extends ConsumerState<PortfolioAnalyticsWidget> {
   bool _loading = true;
+  bool _autoReloadedOnce = false;
   String _progressView = 'farm';
   String _farmFilter = 'ALL';
   final Set<String> _selectedYears = {};
@@ -194,10 +195,10 @@ class _PortfolioAnalyticsWidgetState
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          const Expanded(
+          Expanded(
             child: Text(
-              'Portfolio Progress, Financials & Activity Analytics',
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+              loc.tr('i18n_portfolio_title'),
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
             ),
           ),
           IconButton(icon: const Icon(Icons.refresh, size: 18), onPressed: _load),
@@ -219,7 +220,8 @@ class _PortfolioAnalyticsWidgetState
     }
 
     if (_farms.isEmpty) {
-      if (farmState.farmsList.isNotEmpty) {
+      if (farmState.farmsList.isNotEmpty && !_autoReloadedOnce) {
+        _autoReloadedOnce = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && !_loading && _farms.isEmpty) _load();
         });
@@ -234,16 +236,16 @@ class _PortfolioAnalyticsWidgetState
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'Analytics data not loaded yet.',
-                      style: TextStyle(fontSize: 12.5, color: Colors.grey),
+                      loc.tr('i18n_analytics_not_loaded'),
+                      style: const TextStyle(fontSize: 12.5, color: Colors.grey),
                     ),
                   ),
                   TextButton.icon(
                     onPressed: _load,
                     icon: const Icon(Icons.refresh, size: 16),
-                    label: const Text('Reload'),
+                    label: Text(loc.tr('i18n_reload')),
                   ),
                 ],
               ),
@@ -742,5 +744,23 @@ class _GroupedBarChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _GroupedBarChartPainter old) => true;
+  bool shouldRepaint(covariant _GroupedBarChartPainter old) {
+    if (old.gridColor != gridColor ||
+        old.textColor != textColor ||
+        old.labels.length != labels.length ||
+        old.incomes.length != incomes.length ||
+        old.expenses.length != expenses.length) {
+      return true;
+    }
+    for (var i = 0; i < labels.length; i++) {
+      if (old.labels[i] != labels[i]) return true;
+    }
+    for (var i = 0; i < incomes.length; i++) {
+      if (old.incomes[i] != incomes[i]) return true;
+    }
+    for (var i = 0; i < expenses.length; i++) {
+      if (old.expenses[i] != expenses[i]) return true;
+    }
+    return false;
+  }
 }

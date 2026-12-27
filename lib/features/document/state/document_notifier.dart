@@ -13,12 +13,24 @@ final documentNotifierProvider =
 
 class DocumentNotifier extends StateNotifier<DocumentState> {
   final DocumentApiService _apiService;
+  Future<void>? _inFlightLoad;
 
   DocumentNotifier(this._apiService) : super(const DocumentState()) {
     loadDocuments();
   }
 
-  Future<void> loadDocuments() async {
+  Future<void> loadDocuments() {
+    final existing = _inFlightLoad;
+    if (existing != null) return existing;
+    final future = _doLoadDocuments();
+    _inFlightLoad = future;
+    future.whenComplete(() {
+      if (identical(_inFlightLoad, future)) _inFlightLoad = null;
+    });
+    return future;
+  }
+
+  Future<void> _doLoadDocuments() async {
     // 1. Instant offline read from local SQLite
     final cachedMaps = await DatabaseService.getCachedDocuments();
     if (cachedMaps.isNotEmpty) {

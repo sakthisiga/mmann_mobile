@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/farm_activities.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/network/dio_client.dart';
+import '../../settings/state/autocomplete_settings_provider.dart';
 import '../../../core/utils/formatters.dart';
 import '../../farm/state/farm_notifier.dart';
 import '../../plot/state/plot_notifier.dart';
@@ -399,7 +400,7 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(AppLocalizations.of(ctx).tr('cancel'))),
             ElevatedButton(
               onPressed: () {
                 final targetTotal = ((double.tryParse(totalCtrl.text.trim()) ?? 0) * 100).round() / 100.0;
@@ -456,14 +457,14 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete'),
+        title: Text(AppLocalizations.of(ctx).tr('i18n_delete')),
         content: Text(loc.tr('cf_delete_confirm')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(AppLocalizations.of(ctx).tr('cancel'))),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
+            child: Text(AppLocalizations.of(ctx).tr('i18n_delete')),
           ),
         ],
       ),
@@ -509,12 +510,10 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
     try {
       final dio = ref.read(dioProvider);
 
-      // Start fetching autocomplete settings immediately in parallel.
-      final settingsFuture = dio
-          .get('/v1/settings/autocomplete')
-          .then((sRes) => sRes.data is List
-              ? List<Map<String, dynamic>>.from(sRes.data)
-              : <Map<String, dynamic>>[])
+      // Start fetching autocomplete settings immediately in parallel (cached).
+      final settingsFuture = ref
+          .read(autocompleteSettingsProvider.notifier)
+          .load()
           .catchError((_) => <Map<String, dynamic>>[]);
 
       // Reuse already-loaded farms & plots when available to avoid an extra
@@ -862,7 +861,7 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Adjust Split Amount'),
+        title: Text(AppLocalizations.of(ctx).tr('i18n_adjust_split_amount')),
         content: TextField(
           controller: ctrl,
           autofocus: true,
@@ -878,9 +877,9 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                 Navigator.pop(ctx);
                 setState(() => _manualOverrides.remove(key));
               },
-              child: const Text('Auto'),
+              child: Text(AppLocalizations.of(ctx).tr('i18n_auto')),
             ),
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppLocalizations.of(ctx).tr('cancel'))),
           ElevatedButton(
             onPressed: () {
               double val = double.tryParse(ctrl.text.trim()) ?? currentVal;

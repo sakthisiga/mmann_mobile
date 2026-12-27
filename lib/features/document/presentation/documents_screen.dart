@@ -8,7 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/localization/locale_provider.dart';
-import '../../../core/network/dio_client.dart';
+import '../../settings/state/autocomplete_settings_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/circle_add_button.dart';
 import '../../farm/state/farm_notifier.dart';
@@ -52,6 +52,8 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     'other',
   ];
 
+  int _visibleCount = 20;
+
   @override
   void initState() {
     super.initState();
@@ -60,11 +62,10 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
 
   Future<void> _loadCategoryOptions() async {
     try {
-      final res = await ref.read(dioProvider).get('/v1/settings/autocomplete');
-      if (mounted && res.data is List) {
-        final opts = (res.data as List)
+      final items = await ref.read(autocompleteSettingsProvider.notifier).load();
+      if (mounted) {
+        final opts = items
             .where((i) =>
-                i is Map &&
                 i['section'] == 'document_vault' &&
                 i['fieldKey'] == 'category')
             .map((i) => (i['value'] ?? '').toString().trim())
@@ -166,7 +167,15 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
             _loadCategoryOptions(),
           ]);
         },
-        child: ListView(
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (scroll) {
+            if (scroll.metrics.pixels >= scroll.metrics.maxScrollExtent - 160 &&
+                _visibleCount < filteredDocs.length) {
+              setState(() => _visibleCount += 20);
+            }
+            return false;
+          },
+          child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
           children: [
             // Multi-Color KPI Summary Row
@@ -222,8 +231,10 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                       ),
                     ),
                     selected: _selectedCategory == 'all',
-                    onSelected: (_) =>
-                        setState(() => _selectedCategory = 'all'),
+                    onSelected: (_) => setState(() {
+                      _selectedCategory = 'all';
+                      _visibleCount = 20;
+                    }),
                   ),
                   const SizedBox(width: 8),
                   ...categoryTabs.map(
@@ -244,8 +255,10 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                           ),
                         ),
                         selected: _selectedCategory == cat,
-                        onSelected: (_) =>
-                            setState(() => _selectedCategory = cat),
+                        onSelected: (_) => setState(() {
+                          _selectedCategory = cat;
+                          _visibleCount = 20;
+                        }),
                       ),
                     ),
                   ),
@@ -298,8 +311,8 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                   ],
                 ),
               )
-            else
-              ...filteredDocs.asMap().entries.map(
+            else ...[
+              ...filteredDocs.take(_visibleCount).toList().asMap().entries.map(
                     (entry) => _buildDocCard(
                       context,
                       entry.value,
@@ -309,7 +322,20 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                       plotState,
                     ),
                   ),
+              if (_visibleCount < filteredDocs.length)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                ),
+            ],
           ],
+        ),
         ),
       ),
     );
@@ -688,12 +714,12 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                       ),
                       IconButton(
                         icon: const Icon(Icons.share_rounded),
-                        tooltip: 'Share',
+                        tooltip: loc.tr('i18n_share'),
                         onPressed: () => _shareDocument(context, doc),
                       ),
                       IconButton(
                         icon: const Icon(Icons.download_rounded),
-                        tooltip: 'Download',
+                        tooltip: loc.tr('i18n_download'),
                         onPressed: () => _downloadDocument(context, doc),
                       ),
                       IconButton(
@@ -780,12 +806,12 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                     ),
                     IconButton(
                       icon: const Icon(Icons.share_rounded),
-                      tooltip: 'Share',
+                      tooltip: loc.tr('i18n_share'),
                       onPressed: () => _shareDocument(context, doc),
                     ),
                     IconButton(
                       icon: const Icon(Icons.download_rounded),
-                      tooltip: 'Download',
+                      tooltip: loc.tr('i18n_download'),
                       onPressed: () => _downloadDocument(context, doc),
                     ),
                     IconButton(
@@ -866,12 +892,12 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
               OutlinedButton.icon(
                 onPressed: () => _shareDocument(context, doc),
                 icon: const Icon(Icons.share_rounded, size: 18),
-                label: const Text('Share'),
+                label: Text(loc.tr('i18n_share')),
               ),
               ElevatedButton.icon(
                 onPressed: () => _downloadDocument(context, doc),
                 icon: const Icon(Icons.download_rounded, size: 18),
-                label: const Text('Download'),
+                label: Text(loc.tr('i18n_download')),
               ),
             ],
           ],

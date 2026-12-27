@@ -13,16 +13,29 @@ final farmNotifierProvider =
 
 class FarmNotifier extends StateNotifier<FarmState> {
   final FarmApiService _apiService;
+  Future<void>? _inFlightLoad;
 
   FarmNotifier(this._apiService) : super(const FarmState()) {
     loadFarms();
   }
 
   void reset() {
+    _inFlightLoad = null;
     state = const FarmState();
   }
 
-  Future<void> loadFarms() async {
+  Future<void> loadFarms() {
+    final existing = _inFlightLoad;
+    if (existing != null) return existing;
+    final future = _doLoadFarms();
+    _inFlightLoad = future;
+    future.whenComplete(() {
+      if (identical(_inFlightLoad, future)) _inFlightLoad = null;
+    });
+    return future;
+  }
+
+  Future<void> _doLoadFarms() async {
     // 1. Instant offline load from local SQLite
     final cachedMaps = await DatabaseService.getCachedFarms();
     if (cachedMaps.isNotEmpty) {

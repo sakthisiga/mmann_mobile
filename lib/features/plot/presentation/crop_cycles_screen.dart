@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mmann_mobile/core/localization/app_localizations.dart';
 import 'package:mmann_mobile/core/network/dio_client.dart';
+import 'package:mmann_mobile/features/settings/state/autocomplete_settings_provider.dart';
 import 'package:mmann_mobile/core/widgets/circle_add_button.dart';
 import 'package:mmann_mobile/features/farm/state/farm_notifier.dart';
 import 'package:mmann_mobile/features/plot/presentation/harvest_rounds_sheet.dart';
@@ -81,14 +83,12 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
     String? cropError;
     List<String> cropOptions = [];
     try {
-      final sRes = await ref.read(dioProvider).get('/v1/settings/autocomplete');
-      if (sRes.data is List) {
-        cropOptions = (sRes.data as List)
-            .where((i) => i['section'] == 'harvest_log' && i['fieldKey'] == 'crop')
-            .map((i) => (i['value'] ?? '').toString())
-            .where((v) => v.isNotEmpty)
-            .toList();
-      }
+      final items = await ref.read(autocompleteSettingsProvider.notifier).load();
+      cropOptions = items
+          .where((i) => i['section'] == 'harvest_log' && i['fieldKey'] == 'crop')
+          .map((i) => (i['value'] ?? '').toString())
+          .where((v) => v.isNotEmpty)
+          .toList();
     } catch (_) {}
     if (!mounted) return;
     final varietyCtrl = TextEditingController();
@@ -105,9 +105,9 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
               .where((c) => c['plotId'] == selectedPlotId)
               .toList();
           return AlertDialog(
-            title: const Text(
-              'Add Crop / Plantation Cycle',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            title: Text(
+              AppLocalizations.of(ctx).tr('i18n_add_crop_cycle'),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
             content: SingleChildScrollView(
               child: Column(
@@ -117,7 +117,7 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
                   DropdownButtonFormField<String>(
                     initialValue: selectedPlotId,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Plot'),
+                    decoration: InputDecoration(labelText: AppLocalizations.of(ctx).tr('i18n_plot')),
                     items: plots
                         .map((p) => DropdownMenuItem(value: p.id, child: Text(p.name)))
                         .toList(),
@@ -259,7 +259,7 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
                           child: TextField(
                             controller: standingCtrl,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Total Trees'),
+                            decoration: InputDecoration(labelText: AppLocalizations.of(ctx).tr('i18n_total_trees')),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -267,7 +267,7 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
                           child: TextField(
                             controller: bearingCtrl,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Yielding Trees'),
+                            decoration: InputDecoration(labelText: AppLocalizations.of(ctx).tr('i18n_yielding_trees')),
                           ),
                         ),
                       ],
@@ -279,15 +279,15 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
                           child: TextField(
                             controller: juvenileCtrl,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Young / Saplings'),
+                            decoration: InputDecoration(labelText: AppLocalizations.of(ctx).tr('i18n_young_saplings')),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: TextField(
                             controller: spacingCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Spacing (ft)',
+                            decoration: InputDecoration(
+                              labelText: AppLocalizations.of(ctx).tr('i18n_spacing_ft'),
                               hintText: 'e.g. 25×25 ft',
                             ),
                           ),
@@ -299,7 +299,7 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(AppLocalizations.of(ctx).tr('cancel'))),
               ElevatedButton(
                 onPressed: () {
                   if (selectedCropName.trim().isEmpty) {
@@ -308,7 +308,7 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
                   }
                   Navigator.pop(ctx, true);
                 },
-                child: const Text('Save Cycle'),
+                child: Text(AppLocalizations.of(ctx).tr('i18n_save_cycle')),
               ),
             ],
           );
@@ -349,7 +349,7 @@ class _CropCyclesScreenState extends ConsumerState<CropCyclesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Crops & Cycles'),
+        title: Text(AppLocalizations.of(context).tr('i18n_crops_and_cycles')),
         actions: [
           IconButton(onPressed: _loadCycles, icon: const Icon(Icons.refresh)),
           Padding(

@@ -40,62 +40,67 @@ class PlotsScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
-        children: [
-          if (plots.isEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurface : AppColors.white,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: isDark
-                      ? AppColors.darkCardBorder
-                      : AppColors.lightCardBorder,
-                ),
-              ),
-              child: Column(
-                children: [
-                  Icon(
-                    Icons.grid_view_rounded,
-                    size: 42,
-                    color:
-                        isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    loc.tr('no_plots_configured'),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    loc.tr('add_plot_hint'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 13,
+      body: plots.isEmpty
+          ? ListView(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.darkSurface : AppColors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
                       color: isDark
-                          ? AppColors.darkTextSecondary
-                          : AppColors.lightTextSecondary,
+                          ? AppColors.darkCardBorder
+                          : AppColors.lightCardBorder,
                     ),
                   ),
-                ],
-              ),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.grid_view_rounded,
+                        size: 42,
+                        color: isDark
+                            ? AppColors.darkPrimary
+                            : AppColors.lightPrimary,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        loc.tr('no_plots_configured'),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        loc.tr('add_plot_hint'),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: isDark
+                              ? AppColors.darkTextSecondary
+                              : AppColors.lightTextSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             )
-          else
-            ...plots.asMap().entries.map((entry) => _buildPlotCard(
-                  context,
-                  ref,
-                  entry.value,
-                  entry.key,
-                  loc,
-                  isDark,
-                )),
-        ],
-      ),
+          : ListView.builder(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+              itemCount: plots.length,
+              itemBuilder: (ctx, idx) => _buildPlotCard(
+                ctx,
+                ref,
+                plots[idx],
+                idx,
+                loc,
+                isDark,
+              ),
+            ),
     );
   }
 

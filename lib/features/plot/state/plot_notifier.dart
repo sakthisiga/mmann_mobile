@@ -15,13 +15,25 @@ final plotNotifierProvider =
 class PlotNotifier extends StateNotifier<PlotState> {
   final PlotApiService _apiService;
   final Ref _ref;
+  Future<void>? _inFlightLoad;
 
   PlotNotifier(this._apiService, this._ref) : super(const PlotState()) {
     loadPlots();
     loadLandPortals();
   }
 
-  Future<void> loadPlots() async {
+  Future<void> loadPlots() {
+    final existing = _inFlightLoad;
+    if (existing != null) return existing;
+    final future = _doLoadPlots();
+    _inFlightLoad = future;
+    future.whenComplete(() {
+      if (identical(_inFlightLoad, future)) _inFlightLoad = null;
+    });
+    return future;
+  }
+
+  Future<void> _doLoadPlots() async {
     // 1. Instant offline read from local SQLite
     final cachedMaps = await DatabaseService.getCachedPlots();
     if (cachedMaps.isNotEmpty) {

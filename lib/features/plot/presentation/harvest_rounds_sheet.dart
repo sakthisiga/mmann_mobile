@@ -1,7 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/localization/app_localizations.dart';
 import '../../../core/network/dio_client.dart';
+import '../../settings/state/autocomplete_settings_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 
@@ -81,10 +83,10 @@ class _HarvestRoundsSheetState extends ConsumerState<HarvestRoundsSheet> {
     try {
       final results = await Future.wait([
         dio.get('/v1/crop-cycles/$_cycleId/rounds'),
-        dio.get('/v1/settings/autocomplete').catchError((_) => Response(
-              requestOptions: RequestOptions(path: '/v1/settings/autocomplete'),
-              data: [],
-            )),
+        ref
+            .read(autocompleteSettingsProvider.notifier)
+            .load()
+            .catchError((_) => <Map<String, dynamic>>[]),
         if (_plotId.isNotEmpty)
           dio.get('/v1/plots/$_plotId/activities').catchError((_) => Response(
                 requestOptions: RequestOptions(path: '/v1/plots/$_plotId/activities'),
@@ -92,26 +94,30 @@ class _HarvestRoundsSheetState extends ConsumerState<HarvestRoundsSheet> {
               )),
       ]);
 
-      final rData = results[0].data is List ? results[0].data as List : [];
+      final r0 = results[0] as Response;
+      final rData = r0.data is List ? r0.data as List : [];
       final rounds = rData.map((e) => Map<String, dynamic>.from(e as Map)).toList();
       rounds.sort((a, b) => (b['harvestDate'] ?? '')
           .toString()
           .compareTo((a['harvestDate'] ?? '').toString()));
 
-      final sData = results[1].data is List ? results[1].data as List : [];
+      final sData = results[1] as List<Map<String, dynamic>>;
       final customUnits = sData
-          .where((i) => i is Map && i['section'] == 'harvest_log' && i['fieldKey'] == 'unit')
+          .where((i) => i['section'] == 'harvest_log' && i['fieldKey'] == 'unit')
           .map((i) => (i['value'] ?? '').toString().trim())
           .where((v) => v.isNotEmpty)
           .toSet()
           .toList();
 
       final incs = <Map<String, dynamic>>[];
-      if (results.length > 2 && results[2].data is Map) {
-        final rawIncs = (results[2].data as Map)['incomes'];
-        if (rawIncs is List) {
-          for (final item in rawIncs) {
-            incs.add(Map<String, dynamic>.from(item as Map));
+      if (results.length > 2) {
+        final r2 = results[2] as Response;
+        if (r2.data is Map) {
+          final rawIncs = (r2.data as Map)['incomes'];
+          if (rawIncs is List) {
+            for (final item in rawIncs) {
+              incs.add(Map<String, dynamic>.from(item as Map));
+            }
           }
         }
       }
@@ -280,10 +286,10 @@ class _HarvestRoundsSheetState extends ConsumerState<HarvestRoundsSheet> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Harvest Round?'),
+        title: Text(AppLocalizations.of(ctx).tr('i18n_delete_round_q')),
         content: Text('${_formatDate((r['harvestDate'] ?? '').toString())} · ${r['quantity']} ${r['unit']}'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(AppLocalizations.of(ctx).tr('cancel'))),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.lightAccentCoral),
             onPressed: () => Navigator.pop(ctx, true),
@@ -321,7 +327,7 @@ class _HarvestRoundsSheetState extends ConsumerState<HarvestRoundsSheet> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppLocalizations.of(ctx).tr('i18n_close'))),
         ],
       ),
     );
@@ -450,7 +456,7 @@ class _HarvestRoundsSheetState extends ConsumerState<HarvestRoundsSheet> {
                           if (_qtyError != null) setState(() => _qtyError = null);
                           _recalcSale();
                         },
-                        decoration: InputDecoration(labelText: 'Qty *', errorText: _qtyError),
+                        decoration: InputDecoration(labelText: AppLocalizations.of(context).tr('i18n_qty_req'), errorText: _qtyError),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -458,7 +464,7 @@ class _HarvestRoundsSheetState extends ConsumerState<HarvestRoundsSheet> {
                       child: DropdownButtonFormField<String>(
                         initialValue: _unitOptions.contains(_selectedUnit) ? _selectedUnit : null,
                         isExpanded: true,
-                        decoration: InputDecoration(labelText: 'Unit *', errorText: _unitError),
+                        decoration: InputDecoration(labelText: AppLocalizations.of(context).tr('i18n_unit_req'), errorText: _unitError),
                         items: _unitOptions
                             .map((u) => DropdownMenuItem(value: u, child: Text(u, overflow: TextOverflow.ellipsis)))
                             .toList(),

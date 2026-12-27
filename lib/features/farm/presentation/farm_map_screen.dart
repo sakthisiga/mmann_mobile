@@ -308,22 +308,22 @@ class _FarmMapScreenState extends ConsumerState<FarmMapScreen> {
           children: [
             TextField(
               controller: labelCtrl,
-              decoration: const InputDecoration(labelText: 'Label *'),
+              decoration: InputDecoration(labelText: AppLocalizations.of(ctx).tr('i18n_label_req')),
             ),
             if (itemType == 'plot')
               TextField(
                 controller: cropCtrl,
-                decoration: const InputDecoration(labelText: 'Crop (e.g. Paddy, Coconut)'),
+                decoration: InputDecoration(labelText: AppLocalizations.of(ctx).tr('i18n_crop_hint')),
               ),
             TextField(
               controller: notesCtrl,
-              decoration: const InputDecoration(labelText: 'Notes'),
+              decoration: InputDecoration(labelText: AppLocalizations.of(ctx).tr('i18n_notes')),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(AppLocalizations.of(ctx).tr('cancel'))),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: Text(AppLocalizations.of(ctx).tr('i18n_save'))),
         ],
       ),
     );
@@ -381,7 +381,7 @@ class _FarmMapScreenState extends ConsumerState<FarmMapScreen> {
             if (item.itemType == 'plot')
               TextField(
                 controller: cropCtrl,
-                decoration: const InputDecoration(labelText: 'Crop'),
+                decoration: InputDecoration(labelText: AppLocalizations.of(ctx).tr('i18n_crop')),
               ),
             if (item.itemType == 'pipeline')
               DropdownButtonFormField<String>(
@@ -399,7 +399,7 @@ class _FarmMapScreenState extends ConsumerState<FarmMapScreen> {
               ),
             TextField(
               controller: notesCtrl,
-              decoration: const InputDecoration(labelText: 'Notes'),
+              decoration: InputDecoration(labelText: AppLocalizations.of(ctx).tr('i18n_notes')),
             ),
             const SizedBox(height: 16),
             Row(
@@ -479,7 +479,7 @@ class _FarmMapScreenState extends ConsumerState<FarmMapScreen> {
                       );
                     },
                     icon: const Icon(Icons.check),
-                    label: const Text('Save'),
+                    label: Text(AppLocalizations.of(context).tr('i18n_save')),
                   ),
                 ),
               ],
@@ -584,7 +584,7 @@ class _FarmMapScreenState extends ConsumerState<FarmMapScreen> {
                 const SizedBox(width: 8),
                 _toolChip('tree', 'Tree', Icons.park),
                 const SizedBox(width: 8),
-                _toolChip('crop', 'Crop', Icons.eco),
+                _toolChip('crop', AppLocalizations.of(context).tr('i18n_crop'), Icons.eco),
                 const SizedBox(width: 8),
                 _toolChip('home', 'Home', Icons.home),
                 const SizedBox(width: 8),
@@ -815,5 +815,9 @@ class _FarmMapPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _FarmMapPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _FarmMapPainter oldDelegate) =>
+      oldDelegate.items != items ||
+      oldDelegate.draftPoints != draftPoints ||
+      oldDelegate.activeTool != activeTool ||
+      oldDelegate.selectedId != selectedId;
 }

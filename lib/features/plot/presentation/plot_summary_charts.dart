@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/localization/app_localizations.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
@@ -34,6 +35,7 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
   String _roundSearch = '';
   bool _showAllRounds = false;
   bool _loadingRounds = false;
+  int _visibleRounds = 20;
 
   List<Map<String, dynamic>> get harvestLogs => widget.harvestLogs;
   List<Map<String, dynamic>> get expenses => widget.expenses;
@@ -156,6 +158,7 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
 
   @override
   Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardBg = isDark ? AppColors.darkSurface : AppColors.white;
     final border = isDark ? AppColors.darkCardBorder : AppColors.lightCardBorder;
@@ -250,7 +253,16 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
     final isProfit = net >= 0;
     final profitPct = totalInc > 0 ? ((net.abs() / totalInc) * 100).round() : 0;
 
-    return ListView(
+    return NotificationListener<ScrollNotification>(
+      onNotification: (scroll) {
+        if (!widget.embedded &&
+            scroll.metrics.pixels >= scroll.metrics.maxScrollExtent - 160 &&
+            _visibleRounds < _rounds.length) {
+          setState(() => _visibleRounds += 20);
+        }
+        return false;
+      },
+      child: ListView(
       shrinkWrap: widget.embedded,
       physics: widget.embedded ? const NeverScrollableScrollPhysics() : null,
       padding: widget.embedded ? EdgeInsets.zero : const EdgeInsets.all(14),
@@ -264,31 +276,31 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
           mainAxisSpacing: 10,
           mainAxisExtent: 66,
           children: [
-            _kpiCard('Harvest Value', formatInr(totalHarv), const Color(0xFF64748B), cardBg, border, ink, muted),
-            _kpiCard('Total Income', formatInr(totalInc), const Color(0xFF0D9488), cardBg, border, ink, muted),
-            _kpiCard('Total Expenses', formatInr(totalExp), const Color(0xFFD97706), cardBg, border, ink, muted),
-            _kpiCard('Net Profit', formatInr(net), net >= 0 ? const Color(0xFF059669) : const Color(0xFFDC2626), cardBg, border, ink, muted),
-            _kpiCard('Pending Balance', formatInr(pending), const Color(0xFF1423C8), cardBg, border, ink, muted),
+            _kpiCard(loc.tr('i18n_harvest_value'), formatInr(totalHarv), const Color(0xFF64748B), cardBg, border, ink, muted),
+            _kpiCard(loc.tr('i18n_total_income'), formatInr(totalInc), const Color(0xFF0D9488), cardBg, border, ink, muted),
+            _kpiCard(loc.tr('i18n_total_expenses'), formatInr(totalExp), const Color(0xFFD97706), cardBg, border, ink, muted),
+            _kpiCard(loc.tr('i18n_net_profit'), formatInr(net), net >= 0 ? const Color(0xFF059669) : const Color(0xFFDC2626), cardBg, border, ink, muted),
+            _kpiCard(loc.tr('i18n_pending_balance'), formatInr(pending), const Color(0xFF1423C8), cardBg, border, ink, muted),
           ],
         ),
         const SizedBox(height: 12),
 
         // Chart 1: Monthly Income vs Expenses (Dual Line)
         _chartCard(
-          title: 'MONTHLY INCOME VS EXPENSES',
+          title: loc.tr('i18n_monthly_inc_vs_exp'),
           cardBg: cardBg,
           border: border,
           ink: ink,
-          trailing: const Row(
+          trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _LegendDot(color: Color(0xFF14B8A6), label: 'Income'),
-              SizedBox(width: 8),
-              _LegendDot(color: Color(0xFFF59E0B), label: 'Expenses'),
+              _LegendDot(color: const Color(0xFF14B8A6), label: loc.tr('i18n_income')),
+              const SizedBox(width: 8),
+              _LegendDot(color: const Color(0xFFF59E0B), label: loc.tr('i18n_expenses')),
             ],
           ),
           child: sortedMonths.isEmpty
-              ? _emptyText('No monthly transactions yet.', muted)
+              ? _emptyText(loc.tr('i18n_no_monthly_tx'), muted)
               : SizedBox(
                   height: 170,
                   child: CustomPaint(
@@ -309,16 +321,16 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
 
         // Chart 2: Expenses by Category (Bars + Donut)
         _chartCard(
-          title: 'EXPENSES BY CATEGORY',
+          title: loc.tr('i18n_expenses_by_category'),
           cardBg: cardBg,
           border: border,
           ink: ink,
           child: expByCat.isEmpty
-              ? _emptyText('No expenses recorded yet.', muted)
+              ? _emptyText(loc.tr('i18n_no_expenses_yet'), muted)
               : _breakdownWithDonut(
                   entries: expByCat.entries.toList(),
                   total: totalExp,
-                  centerTop: 'Total',
+                  centerTop: loc.tr('i18n_total'),
                   centerBottom: formatInr(totalExp),
                   valueFormatter: (v) {
                     final pct = totalExp > 0 ? ((v / totalExp) * 100).round() : 0;
@@ -333,16 +345,16 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
 
         // Chart 3: Activity Log by Type (Bars + Donut)
         _chartCard(
-          title: 'ACTIVITY LOG BY TYPE',
+          title: loc.tr('i18n_activity_by_type'),
           cardBg: cardBg,
           border: border,
           ink: ink,
           child: actHrsByType.isEmpty
-              ? _emptyText('No activities recorded yet.', muted)
+              ? _emptyText(loc.tr('i18n_no_activities_yet'), muted)
               : _breakdownWithDonut(
                   entries: actHrsByType.entries.toList(),
                   total: totalHrs,
-                  centerTop: 'Total',
+                  centerTop: loc.tr('i18n_total'),
                   centerBottom: '${formatNum1(totalHrs)} hrs',
                   valueFormatter: (v) {
                     final pct = totalHrs > 0 ? ((v / totalHrs) * 100).round() : 0;
@@ -358,11 +370,11 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
 
         // Chart 4: Harvest Sale vs Received (Pie)
         _chartCard(
-          title: 'HARVEST SALE VS RECEIVED',
+          title: loc.tr('i18n_harvest_sale_vs_received'),
           cardBg: cardBg,
           border: border,
           ink: ink,
-          trailing: Text('Received / Pending', style: TextStyle(fontSize: 10.5, color: muted)),
+          trailing: Text(loc.tr('i18n_received_pending'), style: TextStyle(fontSize: 10.5, color: muted)),
           child: Column(
             children: [
               SizedBox(
@@ -380,29 +392,42 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
                         colors: totalHarv <= 0
                             ? [border]
                             : const [Color(0xFF14B8A6), Color(0xFFF59E0B)],
-                        isDonut: false,
+                        isDonut: true,
                         holeColor: cardBg,
                       ),
                     ),
                     if (totalHarv > 0)
-                      Text(
-                        '${((harvestReceived / totalHarv) * 100).round()}%',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${((harvestReceived / totalHarv) * 100).round()}%',
+                            style: TextStyle(
+                              color: ink,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            loc.tr('i18n_received'),
+                            style: TextStyle(
+                              color: muted,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
                       ),
                   ],
                 ),
               ),
               const SizedBox(height: 10),
-              const Row(
+              Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  _LegendDot(color: Color(0xFF14B8A6), label: 'Received'),
-                  SizedBox(width: 14),
-                  _LegendDot(color: Color(0xFFF59E0B), label: 'Pending'),
+                  _LegendDot(color: const Color(0xFF14B8A6), label: loc.tr('i18n_received')),
+                  const SizedBox(width: 14),
+                  _LegendDot(color: const Color(0xFFF59E0B), label: loc.tr('i18n_pending')),
                 ],
               ),
             ],
@@ -412,7 +437,7 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
 
         // Chart 5: Income vs Expenses Donut
         _chartCard(
-          title: 'INCOME VS EXPENSES',
+          title: loc.tr('i18n_income_vs_expenses'),
           cardBg: cardBg,
           border: border,
           ink: ink,
@@ -424,7 +449,7 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
-              '${isProfit ? 'Profit' : 'Loss'}: ${formatInr(net.abs())}',
+              '${isProfit ? loc.tr('i18n_profit') : loc.tr('i18n_loss')}: ${formatInr(net.abs())}',
               style: TextStyle(
                 fontSize: 10.5,
                 fontWeight: FontWeight.w700,
@@ -457,7 +482,7 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          '${isProfit ? 'Profit' : 'Loss'} ($profitPct%)',
+                          '${isProfit ? loc.tr('i18n_profit') : loc.tr('i18n_loss')} ($profitPct%)',
                           style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w600,
@@ -478,12 +503,12 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
                 ),
               ),
               const SizedBox(height: 10),
-              const Row(
+              Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  _LegendDot(color: Color(0xFF7366FF), label: 'Income'),
-                  SizedBox(width: 14),
-                  _LegendDot(color: Color(0xFFEC4899), label: 'Expenses'),
+                  _LegendDot(color: const Color(0xFF7366FF), label: loc.tr('i18n_income')),
+                  const SizedBox(width: 14),
+                  _LegendDot(color: const Color(0xFFEC4899), label: loc.tr('i18n_expenses')),
                 ],
               ),
             ],
@@ -493,13 +518,13 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
 
         // Chart 6: Irrigation / Activity Hours vs Dates
         _chartCard(
-          title: 'IRRIGATION HOURS VS DATES',
+          title: loc.tr('i18n_irr_hours_vs_dates'),
           cardBg: cardBg,
           border: border,
           ink: ink,
           trailing: Text('hrs', style: TextStyle(fontSize: 10.5, color: muted)),
           child: datePoints.isEmpty
-              ? _emptyText('No activity logs recorded yet.', muted)
+              ? _emptyText(loc.tr('i18n_no_activity_logs'), muted)
               : SizedBox(
                   height: 165,
                   child: CustomPaint(
@@ -521,6 +546,7 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
           const SizedBox(height: 20),
         ],
       ],
+    ),
     );
   }
 
@@ -530,6 +556,7 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
     Color ink,
     Color muted,
   ) {
+    final loc = AppLocalizations.of(context);
     final pendingCount = _rounds.where((r) => (r['balance'] as double) > 0.01).length;
     final q = _roundSearch.trim().toLowerCase();
     final filtered = _rounds.where((r) {
@@ -558,7 +585,7 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Harvest & Payment Status',
+                      loc.tr('i18n_harvest_payment_status'),
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
@@ -574,13 +601,16 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
                 ),
               ),
               TextButton(
-                onPressed: () => setState(() => _showAllRounds = !_showAllRounds),
+                onPressed: () => setState(() {
+                  _showAllRounds = !_showAllRounds;
+                  _visibleRounds = 20;
+                }),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   visualDensity: VisualDensity.compact,
                 ),
                 child: Text(
-                  _showAllRounds ? 'Pending Only' : 'View All',
+                  _showAllRounds ? loc.tr('i18n_pending_only') : loc.tr('i18n_view_all'),
                   style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
                 ),
               ),
@@ -588,12 +618,15 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
           ),
           const SizedBox(height: 10),
           TextField(
-            onChanged: (v) => setState(() => _roundSearch = v),
-            decoration: const InputDecoration(
-              hintText: 'Crop, date, status...',
-              prefixIcon: Icon(Icons.search, size: 17),
+            onChanged: (v) => setState(() {
+              _roundSearch = v;
+              _visibleRounds = 20;
+            }),
+            decoration: InputDecoration(
+              hintText: loc.tr('i18n_search_crop_date_status'),
+              prefixIcon: const Icon(Icons.search, size: 17),
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             ),
           ),
           const SizedBox(height: 10),
@@ -604,7 +637,7 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
             )
           else if (filtered.isEmpty)
             _emptyText(
-              _showAllRounds ? 'No harvest rounds yet.' : 'No pending harvest rounds.',
+              _showAllRounds ? loc.tr('i18n_no_harvest_rounds') : loc.tr('i18n_no_pending_rounds'),
               muted,
             )
           else
@@ -622,16 +655,16 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
                   color: muted,
                 ),
                 dataTextStyle: TextStyle(fontSize: 11.5, color: ink),
-                columns: const [
-                  DataColumn(label: Text('Date')),
-                  DataColumn(label: Text('Crop')),
-                  DataColumn(label: Text('Qty')),
-                  DataColumn(label: Text('Harvest Value')),
-                  DataColumn(label: Text('Received')),
-                  DataColumn(label: Text('Balance')),
-                  DataColumn(label: Text('Status')),
+                columns: [
+                  DataColumn(label: Text(loc.tr('i18n_date'))),
+                  DataColumn(label: Text(loc.tr('i18n_crop'))),
+                  DataColumn(label: Text(loc.tr('i18n_qty'))),
+                  DataColumn(label: Text(loc.tr('i18n_harvest_value'))),
+                  DataColumn(label: Text(loc.tr('i18n_received'))),
+                  DataColumn(label: Text(loc.tr('i18n_balance'))),
+                  DataColumn(label: Text(loc.tr('i18n_status'))),
                 ],
-                rows: filtered.map((r) {
+                rows: filtered.take(_visibleRounds).map((r) {
                   final status = (r['status'] ?? '').toString();
                   final isPaid = status == 'Paid';
                   final statusColor = isPaid
@@ -964,7 +997,28 @@ class _PieChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _PieChartPainter old) => true;
+  bool shouldRepaint(covariant _PieChartPainter old) =>
+      old.isDonut != isDonut ||
+      old.holeColor != holeColor ||
+      old.values.length != values.length ||
+      !_listEq(old.values, values) ||
+      !_colorListEq(old.colors, colors);
+
+  static bool _listEq(List<double> a, List<double> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  static bool _colorListEq(List<Color> a, List<Color> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }
 
 class _DualLineChartPainter extends CustomPainter {
@@ -1059,7 +1113,14 @@ class _DualLineChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DualLineChartPainter old) => true;
+  bool shouldRepaint(covariant _DualLineChartPainter old) =>
+      old.colorA != colorA ||
+      old.colorB != colorB ||
+      old.textColor != textColor ||
+      old.gridColor != gridColor ||
+      !_PieChartPainter._listEq(old.seriesA, seriesA) ||
+      !_PieChartPainter._listEq(old.seriesB, seriesB) ||
+      old.labels.join('|') != labels.join('|');
 }
 
 class _SingleLineChartPainter extends CustomPainter {
@@ -1149,5 +1210,10 @@ class _SingleLineChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _SingleLineChartPainter old) => true;
+  bool shouldRepaint(covariant _SingleLineChartPainter old) =>
+      old.color != color ||
+      old.textColor != textColor ||
+      old.gridColor != gridColor ||
+      !_PieChartPainter._listEq(old.values, values) ||
+      old.labels.join('|') != labels.join('|');
 }

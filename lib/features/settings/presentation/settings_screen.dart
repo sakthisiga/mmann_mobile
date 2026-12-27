@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/farm_activities.dart';
+import '../../../core/localization/app_localizations.dart';
 import '../../../core/network/dio_client.dart';
+import '../state/autocomplete_settings_provider.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -62,13 +64,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _loadAll();
   }
 
-  Future<void> _loadAll() async {
+  Future<void> _loadAll({bool forceRefresh = false}) async {
     try {
-      final dio = ref.read(dioProvider);
-      final res = await dio.get('/v1/settings/autocomplete');
-      if (mounted && res.data is List) {
+      final items = await ref
+          .read(autocompleteSettingsProvider.notifier)
+          .load(forceRefresh: forceRefresh);
+      if (mounted) {
         setState(() {
-          _items = List<Map<String, dynamic>>.from(res.data);
+          _items = items;
           _loading = false;
         });
       }
@@ -83,8 +86,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Add Option'),
+        builder: (ctx, setDialogState) {
+          final loc = AppLocalizations.of(ctx);
+          return AlertDialog(
+          title: Text(loc.tr('i18n_add_option')),
           content: TextField(
             controller: ctrl,
             autofocus: true,
@@ -92,18 +97,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               if (errorText != null) setDialogState(() => errorText = null);
             },
             decoration: InputDecoration(
-              labelText: 'Value',
+              labelText: loc.tr('i18n_value'),
               errorText: errorText,
             ),
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                onPressed: () => Navigator.pop(ctx), child: Text(loc.tr('cancel'))),
             ElevatedButton(
               onPressed: () async {
                 final val = ctrl.text.trim();
                 if (val.isEmpty) {
-                  setDialogState(() => errorText = 'Value is required');
+                  setDialogState(() => errorText = loc.tr('i18n_value_required'));
                   return;
                 }
                 Navigator.pop(ctx);
@@ -112,12 +117,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   'fieldKey': fieldKey,
                   'value': val,
                 });
-                _loadAll();
+                _loadAll(forceRefresh: true);
               },
-              child: const Text('Add'),
+              child: Text(loc.tr('i18n_add')),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
   }
@@ -128,8 +134,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Edit Option'),
+        builder: (ctx, setDialogState) {
+          final loc = AppLocalizations.of(ctx);
+          return AlertDialog(
+          title: Text(loc.tr('i18n_edit_option')),
           content: TextField(
             controller: ctrl,
             autofocus: true,
@@ -137,18 +145,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               if (errorText != null) setDialogState(() => errorText = null);
             },
             decoration: InputDecoration(
-              labelText: 'Value',
+              labelText: loc.tr('i18n_value'),
               errorText: errorText,
             ),
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                onPressed: () => Navigator.pop(ctx), child: Text(loc.tr('cancel'))),
             ElevatedButton(
               onPressed: () async {
                 final val = ctrl.text.trim();
                 if (val.isEmpty) {
-                  setDialogState(() => errorText = 'Value is required');
+                  setDialogState(() => errorText = loc.tr('i18n_value_required'));
                   return;
                 }
                 Navigator.pop(ctx);
@@ -160,12 +168,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     'value': val,
                   },
                 );
-                _loadAll();
+                _loadAll(forceRefresh: true);
               },
-              child: const Text('Save'),
+              child: Text(loc.tr('i18n_save')),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
   }
@@ -173,24 +182,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _deleteItem(String id) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Delete'),
-        content: const Text('Are you sure you want to delete this option?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
-        ],
-      ),
+      builder: (ctx) {
+        final loc = AppLocalizations.of(ctx);
+        return AlertDialog(
+          title: Text(loc.tr('i18n_confirm_delete')),
+          content: Text(loc.tr('i18n_confirm_delete_option')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(loc.tr('cancel'))),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: Text(loc.tr('i18n_delete'))),
+          ],
+        );
+      },
     );
     if (ok != true) return;
     await ref.read(dioProvider).delete('/v1/settings/autocomplete/$id');
-    _loadAll();
+    _loadAll(forceRefresh: true);
   }
 
   @override
   Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Autocomplete Settings')),
+      appBar: AppBar(title: Text(loc.tr('i18n_autocomplete_settings'))),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(

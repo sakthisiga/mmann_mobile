@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/localization/locale_provider.dart';
-import '../../../core/network/dio_client.dart';
+import '../../settings/state/autocomplete_settings_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../farm/state/farm_notifier.dart';
 import '../../plot/state/plot_notifier.dart';
@@ -83,11 +83,10 @@ class _AddDocumentModalState extends ConsumerState<AddDocumentModal> {
 
   Future<void> _loadCategoryOptions() async {
     try {
-      final res = await ref.read(dioProvider).get('/v1/settings/autocomplete');
-      if (mounted && res.data is List) {
-        final opts = (res.data as List)
+      final items = await ref.read(autocompleteSettingsProvider.notifier).load();
+      if (mounted) {
+        final opts = items
             .where((i) =>
-                i is Map &&
                 i['section'] == 'document_vault' &&
                 i['fieldKey'] == 'category')
             .map((i) => (i['value'] ?? '').toString().trim())

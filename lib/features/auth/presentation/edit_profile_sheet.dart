@@ -184,8 +184,8 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet> {
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Failed to update profile. Please try again.'),
+        SnackBar(
+          content: Text(loc.tr('i18n_failed_update_profile')),
           backgroundColor: Colors.redAccent,
           behavior: SnackBarBehavior.floating,
         ),

@@ -22,6 +22,7 @@ import '../../plot/presentation/crop_cycles_screen.dart';
 import '../../finance/presentation/common_finance_screen.dart';
 import 'portfolio_analytics_widget.dart';
 import 'farm_switcher_widget.dart';
+import 'active_farm_overview_card.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -111,25 +112,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Primary solid black circular "+" action button (reference signature)
-                      InkWell(
-                        onTap: () => AddPlotModal.show(context),
-                        borderRadius: BorderRadius.circular(20),
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: isDark ? AppColors.darkPrimary : AppColors.navDark,
-                          ),
-                          child: const Icon(
-                            Icons.add_rounded,
-                            size: 20,
-                            color: AppColors.white,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
                       // Outlined circular secondary button (theme toggle)
                       InkWell(
                         onTap: () => ref
@@ -362,107 +344,32 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ],
                   ),
                   const SizedBox(height: 28),
-                  // Active Farm Card Header with Add Farm Action
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        loc.tr('active_farms_header'),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.2,
-                          color: isDark
-                              ? AppColors.darkTextSecondary
-                              : AppColors.lightTextSecondary,
-                        ),
-                      ),
-                      TextButton.icon(
-                        onPressed: () => AddFarmModal.show(context),
-                        icon: const Icon(Icons.add_rounded, size: 16),
-                        label: Text(
-                          loc.tr('add_new_farm'),
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                        ),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          visualDensity: VisualDensity.compact,
-                          foregroundColor: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _buildActiveFarmHoldingCard(
-                    context,
-                    farm: activeFarm,
-                    isDark: isDark,
-                  ),
-                  const SizedBox(height: 24),
-                  // Quick Actions Bar
+                  // Active Farm Card Header
                   Text(
-                    loc.tr('quick_actions'),
+                    loc.tr('active_farms_header'),
                     style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.2,
                       color: isDark
-                          ? AppColors.darkTextPrimary
-                          : AppColors.lightTextPrimary,
+                          ? AppColors.darkTextSecondary
+                          : AppColors.lightTextSecondary,
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _buildQuickActionButton(
-                        icon: Icons.description_rounded,
-                        label: loc.tr('document_vault'),
-                        color: AppColors.lightPrimary,
-                        isDark: isDark,
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const DocumentsScreen(),
-                          ),
-                        ),
+                  if (activeFarm != null)
+                    ActiveFarmOverviewCard(
+                      farm: activeFarm,
+                      plots: activeFarmPlots,
+                      onOpenActivityLog: () => _openPlotTab(
+                        context,
+                        activeFarmPlots,
+                        2,
+                        loc.tr('activity_log'),
                       ),
-                      _buildQuickActionButton(
-                        icon: Icons.event_note_rounded,
-                        label: 'Activity',
-                        color: AppColors.lightPrimary,
-                        isDark: isDark,
-                        onTap: () => _openPlotTab(
-                          context,
-                          activeFarmPlots,
-                          2,
-                          'Activity Log',
-                        ),
-                      ),
-                      _buildQuickActionButton(
-                        icon: Icons.trending_down_rounded,
-                        label: 'Expenses',
-                        color: AppColors.lightPrimary,
-                        isDark: isDark,
-                        onTap: () => _openPlotTab(
-                          context,
-                          activeFarmPlots,
-                          3,
-                          'Expenses',
-                        ),
-                      ),
-                      _buildQuickActionButton(
-                        icon: Icons.trending_up_rounded,
-                        label: 'Income',
-                        color: AppColors.lightPrimary,
-                        isDark: isDark,
-                        onTap: () => _openPlotTab(
-                          context,
-                          activeFarmPlots,
-                          4,
-                          'Income',
-                        ),
-                      ),
-                    ],
-                  ),
+                    )
+                  else
+                    _buildEmptyFarmsCard(context, isDark: isDark, loc: loc),
                   const PortfolioAnalyticsWidget(),
                 ],
               ),
@@ -914,114 +821,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  Widget _buildActiveFarmHoldingCard(
+  Widget _buildEmptyFarmsCard(
     BuildContext context, {
-    required dynamic farm,
     required bool isDark,
+    required AppLocalizations loc,
   }) {
-    final loc = AppLocalizations(ref.watch(localeProvider));
-
-    if (farm == null) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.darkSurface : AppColors.white,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(
-            color: isDark ? AppColors.darkCardBorder : AppColors.lightCardBorder,
-            width: 1,
-          ),
-          boxShadow: !isDark
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 18,
-                    offset: const Offset(0, 4),
-                  )
-                ]
-              : null,
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: (isDark ? AppColors.darkPrimary : AppColors.lightPrimary)
-                    .withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.landscape_rounded,
-                size: 28,
-                color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              loc.tr('no_farms_yet'),
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: isDark
-                    ? AppColors.darkTextPrimary
-                    : AppColors.lightTextPrimary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              loc.tr('add_first_farm_desc'),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: isDark
-                    ? AppColors.darkTextSecondary
-                    : AppColors.lightTextSecondary,
-              ),
-            ),
-            const SizedBox(height: 18),
-            ElevatedButton.icon(
-              onPressed: () => AddFarmModal.show(context),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: Text(
-                loc.tr('add_your_first_farm'),
-                style:
-                    const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor:
-                    isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                elevation: 0,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final name = farm.name;
-    final locationParts = [
-      if (farm.village != null && (farm.village as String).isNotEmpty) farm.village,
-      if (farm.district != null && (farm.district as String).isNotEmpty) farm.district,
-    ];
-    final locationText = locationParts.isNotEmpty
-        ? locationParts.join(', ')
-        : loc.tr('south_india');
-    final unit = farm.enteredUnit != null
-        ? loc.translateUnit(farm.enteredUnit)
-        : loc.tr('unit_acre');
-    final area = farm.enteredArea != null
-        ? '${farm.enteredArea} $unit'
-        : '0 $unit';
-
     return Container(
-      clipBehavior: Clip.antiAlias,
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkSurface : AppColors.white,
         borderRadius: BorderRadius.circular(22),
@@ -1029,425 +836,57 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           color: isDark ? AppColors.darkCardBorder : AppColors.lightCardBorder,
           width: 1,
         ),
+        boxShadow: !isDark
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 18,
+                  offset: const Offset(0, 4),
+                )
+              ]
+            : null,
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Reference-style cobalt & sky blue top ribbon
           Container(
-            height: 5,
-            width: double.infinity,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  Color(0xFF1423C8),
-                  Color(0xFF4F6BFF),
-                  Color(0xFFC5E2FA),
-                ],
-              ),
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: (isDark ? AppColors.darkPrimary : AppColors.lightPrimary)
+                  .withValues(alpha: 0.12),
+              shape: BoxShape.circle,
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: isDark
-                            ? AppColors.darkTextPrimary
-                            : AppColors.lightTextPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      locationText,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark
-                            ? AppColors.darkTextSecondary
-                            : AppColors.lightTextSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: Icon(
-                      Icons.edit_outlined,
-                      size: 19,
-                      color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                    ),
-                    tooltip: loc.tr('edit_farm'),
-                    onPressed: () => AddFarmModal.show(context, farmToEdit: farm),
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.all(6),
-                    constraints: const BoxConstraints(),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.delete_outline_rounded,
-                      size: 19,
-                      color: AppColors.lightAccentCoral,
-                    ),
-                    tooltip: loc.tr('delete_farm'),
-                    onPressed: () => _confirmDeleteFarm(context, farm.id, farm.name, loc),
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.all(6),
-                    constraints: const BoxConstraints(),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? AppColors.darkAccentCoral.withValues(alpha: 0.18)
-                          : AppColors.lightAccentCoral.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: AppColors.lightAccentCoral,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          loc.tr('status_active'),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: isDark
-                                ? AppColors.darkAccentCoral
-                                : AppColors.lightAccentCoral,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          // Plot Status Box (Tappable to open PlotsScreen / AddPlotModal)
-          InkWell(
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const PlotsScreen()),
+            child: Icon(
+              Icons.landscape_rounded,
+              size: 28,
+              color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
             ),
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? AppColors.darkBackground
-                    : AppColors.lightPillBackground,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isDark ? AppColors.darkCardBorder : AppColors.lightCardBorder,
-                  width: 1,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.grid_view_rounded,
-                    size: 18,
-                    color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      ref.watch(plotNotifierProvider).plotsForFarm(farm.id).isEmpty
-                          ? '${loc.tr('no_plots_configured')} • ${loc.tr('add_plot_hint')}'
-                          : '${ref.watch(plotNotifierProvider).plotsForFarm(farm.id).length} ${loc.tr('plots_configured')} • ${loc.tr('manage_plots')}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    icon: Icon(
-                      Icons.add_circle_rounded,
-                      size: 20,
-                      color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                    ),
-                    tooltip: loc.tr('add_plot'),
-                    onPressed: () => AddPlotModal.show(context),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          // Document Vault Box (Tappable to open DocumentsScreen / AddDocumentModal)
-          InkWell(
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const DocumentsScreen()),
-            ),
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? AppColors.darkBackground
-                    : AppColors.lightPillBackground,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isDark ? AppColors.darkCardBorder : AppColors.lightCardBorder,
-                  width: 1,
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.description_rounded,
-                    size: 18,
-                    color: Color(0xFF059669),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '${ref.watch(documentNotifierProvider).documentsForFarm(farm.id).length} ${loc.tr('documents')} • ${loc.tr('manage_documents')}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    icon: const Icon(
-                      Icons.add_circle_rounded,
-                      size: 20,
-                      color: Color(0xFF059669),
-                    ),
-                    tooltip: loc.tr('add_document'),
-                    onPressed: () => AddDocumentModal.show(context),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${ref.watch(plotNotifierProvider).plotsForFarm(farm.id).length} ${loc.tr('plots_configured')}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: isDark
-                          ? AppColors.darkTextSecondary
-                          : AppColors.lightTextSecondary,
-                    ),
-                  ),
-                ],
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? AppColors.darkPillBackground
-                      : AppColors.lightPillBackground,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Text(
-                  area,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: isDark
-                        ? AppColors.darkPrimary
-                        : AppColors.lightPrimary,
-                  ),
-                ),
-              ),
-            ],
           ),
           const SizedBox(height: 14),
-          const Divider(height: 1),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => AddFarmModal.show(context, farmToEdit: farm),
-                  icon: Icon(
-                    Icons.edit_outlined,
-                    size: 16,
-                    color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                  ),
-                  label: Text(
-                    loc.tr('edit_farm'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    side: BorderSide(
-                      color: (isDark ? AppColors.darkPrimary : AppColors.lightPrimary)
-                          .withValues(alpha: 0.4),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () =>
-                      _confirmDeleteFarm(context, farm.id, farm.name, loc),
-                  icon: const Icon(
-                    Icons.delete_outline_rounded,
-                    size: 16,
-                    color: AppColors.lightAccentCoral,
-                  ),
-                  label: Text(
-                    loc.tr('delete_farm'),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.lightAccentCoral,
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    side: BorderSide(
-                      color: AppColors.lightAccentCoral.withValues(alpha: 0.5),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          Text(
+            loc.tr('no_farms_yet'),
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: isDark
+                  ? AppColors.darkTextPrimary
+                  : AppColors.lightTextPrimary,
+            ),
           ),
-              ],
+          const SizedBox(height: 6),
+          Text(
+            loc.tr('add_first_farm_desc'),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              color: isDark
+                  ? AppColors.darkTextSecondary
+                  : AppColors.lightTextSecondary,
             ),
           ),
         ],
       ),
     );
-  }
-
-  Future<void> _confirmDeleteFarm(
-    BuildContext context,
-    String farmId,
-    String farmName,
-    AppLocalizations loc,
-  ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: Row(
-          children: [
-            const Icon(Icons.warning_amber_rounded,
-                color: AppColors.lightAccentCoral),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                loc.tr('confirm_delete_farm_title'),
-                style:
-                    const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              farmName,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: AppColors.lightAccentCoral,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              loc.tr('confirm_delete_farm_desc'),
-              style: const TextStyle(fontSize: 13),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: Text(loc.tr('cancel')),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.lightAccentCoral,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: Text(
-              loc.tr('confirm_delete_btn'),
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true) {
-      await ref.read(farmNotifierProvider.notifier).deleteFarm(farmId);
-      await ref.read(plotNotifierProvider.notifier).loadPlots();
-    }
   }
 
   void _openPlotTab(
@@ -1522,61 +961,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildQuickActionButton({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required bool isDark,
-    VoidCallback? onTap,
-  }) {
-    final bg = isDark ? AppColors.darkSurface : AppColors.white;
-    final tint = isDark ? AppColors.darkPrimarySoft : AppColors.lightPrimarySoft;
-    final iconColor = isDark ? AppColors.darkPrimary : AppColors.lightPrimary;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Column(
-        children: [
-          Container(
-            width: 54,
-            height: 54,
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: isDark
-                    ? AppColors.darkCardBorder
-                    : AppColors.lightCardBorder,
-              ),
-            ),
-            child: Center(
-              child: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: tint,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: iconColor, size: 19),
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: isDark
-                  ? AppColors.darkTextPrimary
-                  : AppColors.lightTextPrimary,
-            ),
-          ),
-        ],
       ),
     );
   }

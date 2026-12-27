@@ -1,70 +1,103 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../localization/app_localizations.dart';
+import '../localization/locale_provider.dart';
 import '../theme/app_colors.dart';
 
 class LoadingState {
   final int readCount;
   final int writeCount;
+  final bool visible;
 
-  const LoadingState({this.readCount = 0, this.writeCount = 0});
+  const LoadingState({
+    this.readCount = 0,
+    this.writeCount = 0,
+    this.visible = false,
+  });
 
   bool get isReading => readCount > 0;
   bool get isWriting => writeCount > 0;
-  bool get isLoading => readCount > 0 || writeCount > 0;
+  bool get isLoading => visible;
 }
 
 class GlobalLoadingNotifier extends StateNotifier<LoadingState> {
+  Timer? _hideTimer;
+
   GlobalLoadingNotifier() : super(const LoadingState());
 
   void _safeUpdate(VoidCallback fn) {
     final phase = SchedulerBinding.instance.schedulerPhase;
     if (phase == SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => fn());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) fn();
+      });
     } else {
-      fn();
+      if (mounted) fn();
     }
   }
 
   void begin({required bool isWrite}) {
+    _hideTimer?.cancel();
+    _hideTimer = null;
     _safeUpdate(() {
-      if (isWrite) {
-        state = LoadingState(
-          readCount: state.readCount,
-          writeCount: state.writeCount + 1,
-        );
-      } else {
-        state = LoadingState(
-          readCount: state.readCount + 1,
-          writeCount: state.writeCount,
-        );
-      }
+      state = LoadingState(
+        readCount: isWrite ? state.readCount : state.readCount + 1,
+        writeCount: isWrite ? state.writeCount + 1 : state.writeCount,
+        visible: true,
+      );
     });
   }
 
   void end({required bool isWrite}) {
     _safeUpdate(() {
-      if (isWrite) {
+      final nextRead = isWrite
+          ? state.readCount
+          : (state.readCount > 0 ? state.readCount - 1 : 0);
+      final nextWrite = isWrite
+          ? (state.writeCount > 0 ? state.writeCount - 1 : 0)
+          : state.writeCount;
+      final stillActive = nextRead > 0 || nextWrite > 0;
+
+      if (stillActive) {
         state = LoadingState(
-          readCount: state.readCount,
-          writeCount: state.writeCount > 0 ? state.writeCount - 1 : 0,
+          readCount: nextRead,
+          writeCount: nextWrite,
+          visible: true,
         );
       } else {
         state = LoadingState(
-          readCount: state.readCount > 0 ? state.readCount - 1 : 0,
-          writeCount: state.writeCount,
+          readCount: 0,
+          writeCount: 0,
+          visible: state.visible,
         );
+        // Short hide debounce prevents flickering between back-to-back requests.
+        _hideTimer?.cancel();
+        _hideTimer = Timer(const Duration(milliseconds: 220), () {
+          if (mounted && state.readCount == 0 && state.writeCount == 0) {
+            state = const LoadingState();
+          }
+        });
       }
     });
   }
 
   void reset() {
+    _hideTimer?.cancel();
+    _hideTimer = null;
     _safeUpdate(() {
       state = const LoadingState();
     });
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    super.dispose();
   }
 }
 
@@ -139,6 +172,8 @@ class GlobalLoadingOverlay extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final loading = ref.watch(globalLoadingProvider);
+    final locale = ref.watch(localeProvider);
+    final loc = AppLocalizations(locale);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Stack(
@@ -146,11 +181,13 @@ class GlobalLoadingOverlay extends ConsumerWidget {
         child,
         if (loading.isLoading) ...[
           Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 4.5, sigmaY: 4.5),
-              child: const ModalBarrier(
-                dismissible: false,
-                color: Color(0x660B1220),
+            child: ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 4.0, sigmaY: 4.0),
+                child: const ModalBarrier(
+                  dismissible: false,
+                  color: Color(0x660B1220),
+                ),
               ),
             ),
           ),
@@ -158,6 +195,12 @@ class GlobalLoadingOverlay extends ConsumerWidget {
             child: _ModernLoaderCard(
               isDark: isDark,
               isWriting: loading.isWriting,
+              title: loading.isWriting
+                  ? loc.tr('loader_processing')
+                  : loc.tr('loader_loading'),
+              subtitle: loading.isWriting
+                  ? loc.tr('loader_please_wait')
+                  : loc.tr('loader_syncing_data'),
             ),
           ),
         ],
@@ -169,10 +212,14 @@ class GlobalLoadingOverlay extends ConsumerWidget {
 class _ModernLoaderCard extends StatefulWidget {
   final bool isDark;
   final bool isWriting;
+  final String title;
+  final String subtitle;
 
   const _ModernLoaderCard({
     required this.isDark,
     required this.isWriting,
+    required this.title,
+    required this.subtitle,
   });
 
   @override
@@ -271,7 +318,8 @@ class _ModernLoaderCardState extends State<_ModernLoaderCard>
             ),
             const SizedBox(height: 14),
             Text(
-              widget.isWriting ? 'Processing...' : 'Loading...',
+              widget.title,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w700,
@@ -281,9 +329,8 @@ class _ModernLoaderCardState extends State<_ModernLoaderCard>
             ),
             const SizedBox(height: 3),
             Text(
-              widget.isWriting
-                  ? 'Please wait a moment'
-                  : 'Syncing your farm data',
+              widget.subtitle,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
