@@ -149,6 +149,7 @@ class _PortfolioAnalyticsWidgetState
                   ((i['source'] ?? '').toString().contains(newToken) ||
                       (i['source'] ?? '').toString().contains(oldToken)))
               .fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0));
+          final balance = (sale - received) > 0 ? (sale - received) : 0.0;
           rounds.add({
             ...r,
             'plotId': c['plotId'],
@@ -156,6 +157,7 @@ class _PortfolioAnalyticsWidgetState
             'cropName': c['cropName'],
             'saleAmount': sale,
             'received': received,
+            'balance': balance,
           });
         }
       }
@@ -345,6 +347,7 @@ class _PortfolioAnalyticsWidgetState
                     'date': r['harvestDate'],
                   })
               .toList(),
+          rounds: fRounds,
           expenses: fExpenses,
           incomes: fIncomes,
           activities: fActivities,

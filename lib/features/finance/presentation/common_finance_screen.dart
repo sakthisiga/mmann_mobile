@@ -505,11 +505,11 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
     return '${months[parsed.month - 1]}-${parsed.year} #$roundNo';
   }
 
-  Future<void> _loadAll() async {
-    setState(() => _loading = true);
+  Future<void> _loadAll({bool forceRefreshFarmsPlots = false}) async {
     try {
       final dio = ref.read(dioProvider);
-      // Load farms, plots, and autocomplete settings in parallel.
+
+      // Start fetching autocomplete settings immediately in parallel.
       final settingsFuture = dio
           .get('/v1/settings/autocomplete')
           .then((sRes) => sRes.data is List
@@ -517,12 +517,43 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
               : <Map<String, dynamic>>[])
           .catchError((_) => <Map<String, dynamic>>[]);
 
-      await Future.wait([
-        ref.read(farmNotifierProvider.notifier).loadFarms(),
-        ref.read(plotNotifierProvider.notifier).loadPlots(),
-      ]);
-      final farms = ref.read(farmNotifierProvider).farmsList;
-      final plots = ref.read(plotNotifierProvider).plotsList;
+      // Reuse already-loaded farms & plots when available to avoid an extra
+      // blocking network roundtrip on page open.
+      var farms = ref.read(farmNotifierProvider).farmsList;
+      var plots = ref.read(plotNotifierProvider).plotsList;
+      if (forceRefreshFarmsPlots || farms.isEmpty || plots.isEmpty) {
+        if (mounted) setState(() => _loading = true);
+        await Future.wait([
+          if (forceRefreshFarmsPlots || farms.isEmpty)
+            ref.read(farmNotifierProvider.notifier).loadFarms(),
+          if (forceRefreshFarmsPlots || plots.isEmpty)
+            ref.read(plotNotifierProvider.notifier).loadPlots(),
+        ]);
+        farms = ref.read(farmNotifierProvider).farmsList;
+        plots = ref.read(plotNotifierProvider).plotsList;
+      }
+
+      // Immediately render farm/plot list so the page opens instantaneously
+      // while crop cycles & harvest rounds finish loading in parallel.
+      final farmMap = {for (final f in farms) f.id: f};
+      final List<_SelectablePlotOnly> initialPlots = [];
+      for (final p in plots) {
+        final farm = farmMap[p.farmId];
+        if (farm == null) continue;
+        initialPlots.add(_SelectablePlotOnly(
+          key: 'exp_plot::${p.id}',
+          farmId: farm.id,
+          farmName: farm.name,
+          plotId: p.id,
+          plotName: p.name,
+        ));
+      }
+      if (mounted && _plotOnlyItems.isEmpty) {
+        setState(() {
+          _plotOnlyItems = initialPlots;
+          _loading = false;
+        });
+      }
 
       final Map<String, List<Map<String, dynamic>>> cyclesByPlot = {};
       final List<Map<String, dynamic>> allCycles = [];
@@ -619,19 +650,10 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
         roundsByCycle[cid] = roundsByCycle[cid]!.where((r) => r.balanceAmount > 0).toList();
       }
 
-      final farmMap = {for (final f in farms) f.id: f};
       final List<_SelectableCropNode> builtNodes = [];
-      final List<_SelectablePlotOnly> builtPlots = [];
       for (final p in plots) {
         final farm = farmMap[p.farmId];
         if (farm == null) continue;
-        builtPlots.add(_SelectablePlotOnly(
-          key: 'exp_plot::${p.id}',
-          farmId: farm.id,
-          farmName: farm.name,
-          plotId: p.id,
-          plotName: p.name,
-        ));
         final cycles = cyclesByPlot[p.id];
         if (cycles != null && cycles.isNotEmpty) {
           for (final cyc in cycles) {
@@ -664,7 +686,7 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
       if (mounted) {
         setState(() {
           _nodes = builtNodes;
-          _plotOnlyItems = builtPlots;
+          _plotOnlyItems = initialPlots;
           _allRounds = allRoundsFlat;
           _settingsItems = settings;
           _loading = false;

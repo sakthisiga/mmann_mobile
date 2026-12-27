@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+import 'dart:ui';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -125,11 +127,10 @@ class LoadingInterceptor extends Interceptor {
 /// Global overlay placed in `MaterialApp.builder` so it covers pages, dialogs,
 /// and bottom sheets consistently.
 ///
-/// - On `GET` requests: displays a crisp top progress bar + compact floating
-///   loading pill so every screen gives immediate visual feedback.
-/// - On `POST`/`PUT`/`PATCH`/`DELETE`: displays a blocking scrim with a
-///   centered card (`AbsorbPointer` + `ModalBarrier`) to physically prevent
-///   double-taps and duplicate entries.
+/// Whenever any request is in progress (`GET`, `POST`, `PUT`, `PATCH`,
+/// `DELETE`), shields the entire screen with a frosted dimmed barrier and an
+/// animated modern dual-ring loader card to block interaction and prevent
+/// duplicate actions.
 class GlobalLoadingOverlay extends ConsumerWidget {
   final Widget child;
 
@@ -143,114 +144,211 @@ class GlobalLoadingOverlay extends ConsumerWidget {
     return Stack(
       children: [
         child,
-        if (loading.isReading && !loading.isWriting) ...[
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: SafeArea(
-              bottom: false,
-              child: LinearProgressIndicator(
-                minHeight: 3,
-                color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                backgroundColor: const Color(0x331423C8),
+        if (loading.isLoading) ...[
+          Positioned.fill(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 4.5, sigmaY: 4.5),
+              child: const ModalBarrier(
+                dismissible: false,
+                color: Color(0x660B1220),
               ),
             ),
-          ),
-          Positioned(
-            top: 12,
-            left: 0,
-            right: 0,
-            child: SafeArea(
-              bottom: false,
-              child: IgnorePointer(
-                child: Center(
-                  child: Material(
-                    elevation: 4,
-                    borderRadius: BorderRadius.circular(20),
-                    color: isDark ? const Color(0xFF1A2233) : Colors.white,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 12,
-                            height: 12,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: isDark
-                                  ? AppColors.darkPrimary
-                                  : AppColors.lightPrimary,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Loading...',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: isDark
-                                  ? Colors.white
-                                  : const Color(0xFF0D0E12),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-        if (loading.isWriting) ...[
-          const ModalBarrier(
-            dismissible: false,
-            color: Color(0x55000000),
           ),
           Center(
-            child: Material(
-              elevation: 8,
-              borderRadius: BorderRadius.circular(16),
-              color: isDark ? const Color(0xFF1A2233) : Colors.white,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 20,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 28,
-                      height: 28,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.8,
-                        color: isDark
-                            ? AppColors.darkPrimary
-                            : AppColors.lightPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Processing...',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.white : const Color(0xFF0D0E12),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            child: _ModernLoaderCard(
+              isDark: isDark,
+              isWriting: loading.isWriting,
             ),
           ),
         ],
       ],
     );
   }
+}
+
+class _ModernLoaderCard extends StatefulWidget {
+  final bool isDark;
+  final bool isWriting;
+
+  const _ModernLoaderCard({
+    required this.isDark,
+    required this.isWriting,
+  });
+
+  @override
+  State<_ModernLoaderCard> createState() => _ModernLoaderCardState();
+}
+
+class _ModernLoaderCardState extends State<_ModernLoaderCard>
+    with TickerProviderStateMixin {
+  late final AnimationController _spinCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  )..repeat();
+
+  late final AnimationController _pulseCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 950),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _spinCtrl.dispose();
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = widget.isDark;
+    final primary = isDark ? AppColors.darkPrimary : AppColors.lightPrimary;
+    final surface = isDark ? const Color(0xF0161C28) : const Color(0xF5FFFFFF);
+    final border = isDark ? const Color(0xFF2B3548) : const Color(0xFFE3E8F2);
+    final ink = isDark ? Colors.white : const Color(0xFF0D0E12);
+    final muted = isDark ? const Color(0xFF9CA3AF) : const Color(0xFF64748B);
+
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 22),
+        decoration: BoxDecoration(
+          color: surface,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: border, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: primary.withValues(alpha: isDark ? 0.25 : 0.14),
+              blurRadius: 32,
+              offset: const Offset(0, 12),
+            ),
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.16),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 58,
+              height: 58,
+              child: AnimatedBuilder(
+                animation: Listenable.merge([_spinCtrl, _pulseCtrl]),
+                builder: (_, _) {
+                  final scale = 0.88 + (_pulseCtrl.value * 0.14);
+                  return Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CustomPaint(
+                        size: const Size(58, 58),
+                        painter: _DualRingPainter(
+                          progress: _spinCtrl.value,
+                          isDark: isDark,
+                        ),
+                      ),
+                      Transform.scale(
+                        scale: scale,
+                        child: Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: primary.withValues(alpha: isDark ? 0.22 : 0.10),
+                          ),
+                          child: const Icon(
+                            Icons.eco_rounded,
+                            size: 15,
+                            color: Color(0xFF0F9D58),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              widget.isWriting ? 'Processing...' : 'Loading...',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.1,
+                color: ink,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              widget.isWriting
+                  ? 'Please wait a moment'
+                  : 'Syncing your farm data',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: muted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DualRingPainter extends CustomPainter {
+  final double progress;
+  final bool isDark;
+
+  _DualRingPainter({required this.progress, required this.isDark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final outerR = size.width / 2 - 3;
+    final innerR = outerR - 7;
+
+    // Soft outer track
+    canvas.drawCircle(
+      center,
+      outerR,
+      Paint()
+        ..color = (isDark ? Colors.white : const Color(0xFF1423C8))
+            .withValues(alpha: isDark ? 0.08 : 0.09)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.2,
+    );
+
+    // Outer gradient arc rotating clockwise
+    final outerRect = Rect.fromCircle(center: center, radius: outerR);
+    final outerStart = progress * 2 * math.pi;
+    final outerPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2
+      ..strokeCap = StrokeCap.round
+      ..shader = SweepGradient(
+        startAngle: 0,
+        endAngle: 2 * math.pi,
+        colors: isDark
+            ? const [Color(0xFF4F6BFF), Color(0xFF38BDF8), Color(0x004F6BFF)]
+            : const [Color(0xFF1423C8), Color(0xFF38BDF8), Color(0x001423C8)],
+        transform: GradientRotation(outerStart),
+      ).createShader(outerRect);
+    canvas.drawArc(outerRect, outerStart, math.pi * 1.45, false, outerPaint);
+
+    // Inner emerald accent arc rotating counter-clockwise
+    final innerRect = Rect.fromCircle(center: center, radius: innerR);
+    final innerStart = -progress * 2 * math.pi;
+    final innerPaint = Paint()
+      ..color = isDark ? const Color(0xFF34D399) : const Color(0xFF0F9D58)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(innerRect, innerStart, math.pi * 0.65, false, innerPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _DualRingPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.isDark != isDark;
 }

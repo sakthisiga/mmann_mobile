@@ -11,6 +11,7 @@ class PlotSummaryCharts extends ConsumerStatefulWidget {
   final List<Map<String, dynamic>> incomes;
   final List<Map<String, dynamic>> activities;
   final List<Map<String, dynamic>> cropCycles;
+  final List<Map<String, dynamic>>? rounds;
   final bool embedded;
 
   const PlotSummaryCharts({
@@ -20,6 +21,7 @@ class PlotSummaryCharts extends ConsumerStatefulWidget {
     required this.incomes,
     required this.activities,
     this.cropCycles = const [],
+    this.rounds,
     this.embedded = false,
   });
 
@@ -41,13 +43,15 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
   @override
   void initState() {
     super.initState();
-    _loadRounds();
+    if (widget.rounds == null) _loadRounds();
   }
 
   @override
   void didUpdateWidget(covariant PlotSummaryCharts oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.cropCycles.length != widget.cropCycles.length) {
+    if (widget.rounds == null &&
+        (oldWidget.cropCycles.length != widget.cropCycles.length ||
+            oldWidget.incomes.length != widget.incomes.length)) {
       _loadRounds();
     }
   }
@@ -58,55 +62,62 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
       return;
     }
     setState(() => _loadingRounds = true);
-    final loaded = <Map<String, dynamic>>[];
-    for (final c in widget.cropCycles) {
+    final dio = ref.read(dioProvider);
+    final responses = await Future.wait(widget.cropCycles.map((c) async {
       final cid = (c['id'] ?? '').toString();
-      if (cid.isEmpty) continue;
-      final cropName = (c['cropName'] ?? 'Crop').toString();
+      if (cid.isEmpty) return (cycle: c, list: const []);
       try {
-        final res = await ref.read(dioProvider).get('/v1/crop-cycles/$cid/rounds');
-        if (res.data is List) {
-          for (final raw in res.data) {
-            final r = Map<String, dynamic>.from(raw as Map);
-            final rNo = r['roundNo'] ?? 1;
-            final hDate = (r['harvestDate'] ?? '').toString();
-            String rLabel = 'Batch #$rNo';
-            String displayDate = hDate;
-            if (hDate.length >= 10) {
-              final dt = DateTime.tryParse(hDate.substring(0, 10));
-              if (dt != null) {
-                rLabel = '${_months[dt.month - 1]}-${dt.year} #$rNo';
-                displayDate = '${dt.day.toString().padLeft(2, '0')}-${_months[dt.month - 1]}-${dt.year}';
-              }
-            }
-            final saleAmt = double.tryParse('${r['saleAmount'] ?? 0}') ?? 0;
-            final token = '$cropName — $rLabel';
-            final oldToken = '$cropName — Round $rNo';
-            final received = incomes
-                .where((i) {
-                  final src = (i['source'] ?? '').toString();
-                  return src.contains(token) || src.contains(rLabel) || src.contains(oldToken);
-                })
-                .fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0));
-            final balance = (saleAmt - received) > 0 ? (saleAmt - received) : 0.0;
-            final status = saleAmt <= 0
-                ? 'No Value'
-                : (balance <= 0.01
-                    ? 'Paid'
-                    : (received > 0 ? 'Partial' : 'Pending Payment'));
-            loaded.add({
-              'date': displayDate,
-              'rawDate': hDate,
-              'crop': '$cropName ($rLabel)',
-              'qty': '${r['quantity'] ?? ''} ${r['unit'] ?? ''}'.trim(),
-              'saleAmount': saleAmt,
-              'received': received,
-              'balance': balance,
-              'status': status,
-            });
+        final res = await dio.get('/v1/crop-cycles/$cid/rounds');
+        return (cycle: c, list: res.data is List ? res.data as List : const []);
+      } catch (_) {
+        return (cycle: c, list: const []);
+      }
+    }));
+
+    final loaded = <Map<String, dynamic>>[];
+    for (final entry in responses) {
+      final c = entry.cycle;
+      final cropName = (c['cropName'] ?? 'Crop').toString();
+      for (final raw in entry.list) {
+        final r = Map<String, dynamic>.from(raw as Map);
+        final rNo = r['roundNo'] ?? 1;
+        final hDate = (r['harvestDate'] ?? '').toString();
+        String rLabel = 'Batch #$rNo';
+        String displayDate = hDate;
+        if (hDate.length >= 10) {
+          final dt = DateTime.tryParse(hDate.substring(0, 10));
+          if (dt != null) {
+            rLabel = '${_months[dt.month - 1]}-${dt.year} #$rNo';
+            displayDate = '${dt.day.toString().padLeft(2, '0')}-${_months[dt.month - 1]}-${dt.year}';
           }
         }
-      } catch (_) {}
+        final saleAmt = double.tryParse('${r['saleAmount'] ?? 0}') ?? 0;
+        final token = '$cropName — $rLabel';
+        final oldToken = '$cropName — Round $rNo';
+        // Match Web logic: match newToken or oldToken.
+        final received = incomes
+            .where((i) {
+              final src = (i['source'] ?? '').toString();
+              return src.contains(token) || src.contains(oldToken);
+            })
+            .fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0));
+        final balance = (saleAmt - received) > 0 ? (saleAmt - received) : 0.0;
+        final status = saleAmt <= 0
+            ? 'No Value'
+            : (balance <= 0.01
+                ? 'Paid'
+                : (received > 0 ? 'Partial' : 'Pending Payment'));
+        loaded.add({
+          'date': displayDate,
+          'rawDate': hDate,
+          'crop': '$cropName ($rLabel)',
+          'qty': '${r['quantity'] ?? ''} ${r['unit'] ?? ''}'.trim(),
+          'saleAmount': saleAmt,
+          'received': received,
+          'balance': balance,
+          'status': status,
+        });
+      }
     }
     loaded.sort((a, b) => (b['rawDate'] ?? '').toString().compareTo((a['rawDate'] ?? '').toString()));
     if (mounted) {
@@ -151,14 +162,24 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
     final ink = isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
     final muted = isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
-    final totalHarv = harvestLogs.fold<double>(
-        0, (s, e) => s + ((e['estimatedValue'] as num?)?.toDouble() ?? 0));
+    // Match Web: Harvest Value & Pending Balance come from Harvest Rounds
+    // (sum of saleAmount and per-round balance), not legacy harvestLogs.
+    final activeRounds = widget.rounds ?? _rounds;
+    final totalHarv = activeRounds.fold<double>(
+        0, (s, r) => s + (double.tryParse('${r['saleAmount'] ?? 0}') ?? 0));
+    final pending = activeRounds.fold<double>(0, (s, r) {
+      final bal = r['balance'];
+      if (bal != null) return s + (double.tryParse('$bal') ?? 0);
+      final sale = double.tryParse('${r['saleAmount'] ?? 0}') ?? 0;
+      final rec = double.tryParse('${r['received'] ?? 0}') ?? 0;
+      return s + ((sale - rec) > 0 ? (sale - rec) : 0.0);
+    });
+    final harvestReceived = (totalHarv - pending) > 0 ? (totalHarv - pending) : 0.0;
     final totalExp = expenses.fold<double>(
         0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
     final totalInc = incomes.fold<double>(
         0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
     final net = totalInc - totalExp;
-    final pending = (totalHarv - totalInc) > 0 ? (totalHarv - totalInc) : 0.0;
 
     // 1. Monthly Income vs Expenses
     final monthKeys = <String>{};
@@ -217,9 +238,8 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
       }
     }
     final sortedDates = hrsByDate.keys.toList()..sort();
-    final datePoints = sortedDates.length > 12
-        ? sortedDates.sublist(sortedDates.length - 12)
-        : sortedDates;
+    // Show ALL sorted dates to match Web's Irrigation Hours vs Dates chart.
+    final datePoints = sortedDates;
     final dateLabels = datePoints.map((d) {
       final dt = DateTime.tryParse(d);
       if (dt == null) return d;
@@ -227,7 +247,8 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
     }).toList();
     final dateHrs = datePoints.map((d) => hrsByDate[d] ?? 0).toList();
 
-    final profitPct = totalInc > 0 ? ((net / totalInc) * 100).round() : 0;
+    final isProfit = net >= 0;
+    final profitPct = totalInc > 0 ? ((net.abs() / totalInc) * 100).round() : 0;
 
     return ListView(
       shrinkWrap: widget.embedded,
@@ -353,19 +374,19 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
                     CustomPaint(
                       size: const Size(130, 130),
                       painter: _PieChartPainter(
-                        values: totalHarv <= 0 && totalInc <= 0
+                        values: totalHarv <= 0
                             ? [1]
-                            : [totalInc, pending],
-                        colors: totalHarv <= 0 && totalInc <= 0
+                            : [harvestReceived, pending],
+                        colors: totalHarv <= 0
                             ? [border]
                             : const [Color(0xFF14B8A6), Color(0xFFF59E0B)],
                         isDonut: false,
                         holeColor: cardBg,
                       ),
                     ),
-                    if (totalHarv > 0 || totalInc > 0)
+                    if (totalHarv > 0)
                       Text(
-                        '${((totalInc / (totalInc + pending).clamp(1, double.infinity)) * 100).round()}%',
+                        '${((harvestReceived / totalHarv) * 100).round()}%',
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 13,
@@ -398,15 +419,16 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
           trailing: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: const Color(0xFF059669).withValues(alpha: 0.12),
+              color: (isProfit ? const Color(0xFF059669) : const Color(0xFFDC2626))
+                  .withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
-              'Profit: ${formatInr(net)}',
-              style: const TextStyle(
+              '${isProfit ? 'Profit' : 'Loss'}: ${formatInr(net.abs())}',
+              style: TextStyle(
                 fontSize: 10.5,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF059669),
+                color: isProfit ? const Color(0xFF059669) : const Color(0xFFDC2626),
               ),
             ),
           ),
@@ -435,15 +457,15 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Profit ($profitPct%)',
-                          style: const TextStyle(
+                          '${isProfit ? 'Profit' : 'Loss'} ($profitPct%)',
+                          style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF059669),
+                            color: isProfit ? const Color(0xFF059669) : const Color(0xFFDC2626),
                           ),
                         ),
                         Text(
-                          formatInr(net),
+                          formatInr(net.abs()),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
