@@ -78,9 +78,9 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 7,
+      length: 6,
       vsync: this,
-      initialIndex: widget.initialTabIndex.clamp(0, 6),
+      initialIndex: widget.initialTabIndex.clamp(0, 5),
     );
     _loadLocalLogs();
     _loadAutocompleteSettings();
@@ -283,7 +283,6 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             Tab(text: 'Activity Log (${_irrigationLogs.length})'),
             Tab(text: 'Expenses (${_expenses.length})'),
             Tab(text: 'Income (${_incomes.length})'),
-            const Tab(text: 'Calendar'),
             Tab(text: 'Links (${_farmLinks.length})'),
           ],
         ),
@@ -296,7 +295,6 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
               _buildIrrigationTab(),
               _buildExpensesTab(),
               _buildIncomeTab(),
-              _buildCalendarTab(),
               _buildLinksTab(),
             ],
           ),

@@ -20,6 +20,7 @@ import 'add_farm_modal.dart';
 import 'farm_map_screen.dart';
 import '../../plot/presentation/crop_cycles_screen.dart';
 import '../../finance/presentation/common_finance_screen.dart';
+import '../../calendar/presentation/calendar_screen.dart';
 import 'portfolio_analytics_widget.dart';
 import 'farm_switcher_widget.dart';
 import 'active_farm_overview_card.dart';
@@ -386,52 +387,82 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
           ),
         ),
-        child: SafeArea(
-          top: false,
-          child: BottomNavigationBar(
-            currentIndex: 0,
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            selectedItemColor:
-                isDark ? AppColors.white : AppColors.lightTextPrimary,
-            unselectedItemColor:
-                isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
-            type: BottomNavigationBarType.fixed,
-            onTap: (index) {
-              if (index == 1) {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const PlotsScreen()),
-                );
-              } else if (index == 2) {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                      builder: (_) => const CommonFinanceScreen()),
-                );
-              } else if (index == 3) {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const DocumentsScreen()),
-                );
-              }
-            },
-            items: [
-              BottomNavigationBarItem(
-                icon: const Icon(Icons.home_rounded),
-                label: loc.tr('dashboard'),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Row(
+          children: [
+            _buildBottomNavItem(
+              icon: Icons.home_rounded,
+              label: loc.tr('dashboard'),
+              isActive: true,
+              isDark: isDark,
+              onTap: () {},
+            ),
+            _buildBottomNavItem(
+              icon: Icons.grid_view_outlined,
+              label: loc.tr('plots'),
+              isActive: false,
+              isDark: isDark,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const PlotsScreen()),
               ),
-              BottomNavigationBarItem(
-                icon: const Icon(Icons.grid_view_outlined),
-                activeIcon: const Icon(Icons.grid_view_rounded),
-                label: loc.tr('plots'),
+            ),
+            _buildBottomNavItem(
+              icon: Icons.account_balance_wallet_outlined,
+              label: loc.tr('common_finance'),
+              isActive: false,
+              isDark: isDark,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const CommonFinanceScreen()),
               ),
-              BottomNavigationBarItem(
-                icon: const Icon(Icons.account_balance_wallet_outlined),
-                activeIcon: const Icon(Icons.account_balance_wallet_rounded),
-                label: loc.tr('common_finance'),
+            ),
+            _buildBottomNavItem(
+              icon: Icons.calendar_month_outlined,
+              label: loc.tr('calendar'),
+              isActive: false,
+              isDark: isDark,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const GlobalCalendarScreen()),
               ),
-              BottomNavigationBarItem(
-                icon: const Icon(Icons.folder_outlined),
-                activeIcon: const Icon(Icons.folder_rounded),
-                label: loc.tr('document_vault'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomNavItem({
+    required IconData icon,
+    required String label,
+    required bool isActive,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    final color = isActive
+        ? (isDark ? AppColors.white : AppColors.lightTextPrimary)
+        : (isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted);
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 22, color: color),
+              const SizedBox(height: 3),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                    color: color,
+                  ),
+                ),
               ),
             ],
           ),
@@ -591,6 +622,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(builder: (_) => const CommonFinanceScreen()),
+                    ),
+                  ),
+                  navTile(
+                    icon: Icons.calendar_month_rounded,
+                    label: loc.tr('calendar'),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const GlobalCalendarScreen()),
                     ),
                   ),
                   navTile(

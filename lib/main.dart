@@ -63,7 +63,19 @@ class MaruthamannApp extends ConsumerWidget {
       darkTheme: AppTheme.darkTheme,
       themeMode: currentThemeMode,
       builder: (context, child) => GlobalLoadingOverlay(
-        child: child ?? const SizedBox.shrink(),
+        // Ensure every screen stays above the phone's native bottom nav/gesture bar.
+        child: ColoredBox(
+          color: currentThemeMode == ThemeMode.dark
+              ? const Color(0xFF0D0F14)
+              : Colors.white,
+          child: SafeArea(
+            top: false,
+            left: false,
+            right: false,
+            bottom: true,
+            child: child ?? const SizedBox.shrink(),
+          ),
+        ),
       ),
       home: authState.isAuthenticated
           ? const DashboardScreen()

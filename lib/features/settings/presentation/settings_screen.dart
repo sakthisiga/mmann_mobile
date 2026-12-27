@@ -56,7 +56,197 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         {'key': 'received_from', 'label': 'Received From'},
       ],
     },
+    {
+      'section': 'calendar',
+      'label': 'Calendar Events',
+      'fields': [
+        {'key': 'event_category', 'label': 'Event Categories & Color'},
+      ],
+    },
   ];
+
+  static const _eventColorSwatches = [
+    '#6366F1',
+    '#10B981',
+    '#06B6D4',
+    '#F59E0B',
+    '#EC4899',
+    '#EF4444',
+    '#8B5CF6',
+    '#14B8A6',
+  ];
+
+  String _eventName(String raw) {
+    final idx = raw.lastIndexOf('|');
+    return idx > 0 ? raw.substring(0, idx) : raw;
+  }
+
+  String _eventColorHex(String raw) {
+    final idx = raw.lastIndexOf('|');
+    return idx > 0 ? raw.substring(idx + 1) : '#6366F1';
+  }
+
+  Color _parseColor(String hex) {
+    final clean = hex.replaceAll('#', '');
+    if (clean.length == 6) {
+      return Color(int.tryParse('FF$clean', radix: 16) ?? 0xFF6366F1);
+    }
+    return const Color(0xFF6366F1);
+  }
+
+  Future<void> _addEventCategory() async {
+    final ctrl = TextEditingController();
+    String selectedColor = _eventColorSwatches.first;
+    String? errorText;
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final loc = AppLocalizations.of(ctx);
+          return AlertDialog(
+            title: Text(loc.tr('i18n_add_option')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: ctrl,
+                  autofocus: true,
+                  onChanged: (_) {
+                    if (errorText != null) setDialogState(() => errorText = null);
+                  },
+                  decoration: InputDecoration(
+                    labelText: loc.tr('i18n_value'),
+                    errorText: errorText,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _eventColorSwatches.map((hex) {
+                    final sel = selectedColor == hex;
+                    return InkWell(
+                      onTap: () => setDialogState(() => selectedColor = hex),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: _parseColor(hex),
+                          shape: BoxShape.circle,
+                          border: sel ? Border.all(color: Colors.black, width: 2.5) : null,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(loc.tr('cancel'))),
+              ElevatedButton(
+                onPressed: () async {
+                  final val = ctrl.text.trim();
+                  if (val.isEmpty) {
+                    setDialogState(() => errorText = loc.tr('i18n_value_required'));
+                    return;
+                  }
+                  Navigator.pop(ctx);
+                  await ref.read(dioProvider).post('/v1/settings/autocomplete', data: {
+                    'section': 'calendar',
+                    'fieldKey': 'event_category',
+                    'value': '$val|$selectedColor',
+                  });
+                  _loadAll(forceRefresh: true);
+                },
+                child: Text(loc.tr('i18n_add')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _editEventCategory(Map<String, dynamic> item) async {
+    final raw = (item['value'] ?? '').toString();
+    final ctrl = TextEditingController(text: _eventName(raw));
+    String selectedColor = _eventColorHex(raw);
+    String? errorText;
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final loc = AppLocalizations.of(ctx);
+          return AlertDialog(
+            title: Text(loc.tr('i18n_edit_option')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: ctrl,
+                  autofocus: true,
+                  onChanged: (_) {
+                    if (errorText != null) setDialogState(() => errorText = null);
+                  },
+                  decoration: InputDecoration(
+                    labelText: loc.tr('i18n_value'),
+                    errorText: errorText,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _eventColorSwatches.map((hex) {
+                    final sel = selectedColor.toUpperCase() == hex.toUpperCase();
+                    return InkWell(
+                      onTap: () => setDialogState(() => selectedColor = hex),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: _parseColor(hex),
+                          shape: BoxShape.circle,
+                          border: sel ? Border.all(color: Colors.black, width: 2.5) : null,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(loc.tr('cancel'))),
+              ElevatedButton(
+                onPressed: () async {
+                  final val = ctrl.text.trim();
+                  if (val.isEmpty) {
+                    setDialogState(() => errorText = loc.tr('i18n_value_required'));
+                    return;
+                  }
+                  Navigator.pop(ctx);
+                  await ref.read(dioProvider).put(
+                    '/v1/settings/autocomplete/${item['id']}',
+                    data: {
+                      'section': 'calendar',
+                      'fieldKey': 'event_category',
+                      'value': '$val|$selectedColor',
+                    },
+                  );
+                  _loadAll(forceRefresh: true);
+                },
+                child: Text(loc.tr('i18n_save')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -223,7 +413,59 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             style: const TextStyle(
                                 fontSize: 16, fontWeight: FontWeight.bold)),
                         const Divider(),
-                        if (section == 'irrigation_log') ...[
+                        if (section == 'calendar') ...[
+                          Builder(builder: (_) {
+                            final catItems = _items
+                                .where((i) =>
+                                    i['section'] == 'calendar' &&
+                                    i['fieldKey'] == 'event_category')
+                                .toList();
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Event Categories & Color (${catItems.length})',
+                                      style: const TextStyle(fontWeight: FontWeight.w600),
+                                    ),
+                                    TextButton.icon(
+                                      onPressed: _addEventCategory,
+                                      icon: const Icon(Icons.add, size: 16),
+                                      label: Text(loc.tr('i18n_add')),
+                                    ),
+                                  ],
+                                ),
+                                if (catItems.isEmpty)
+                                  Text(loc.tr('i18n_no_options_yet'),
+                                      style: const TextStyle(fontSize: 12, color: Colors.grey))
+                                else
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: catItems.map((item) {
+                                      final raw = (item['value'] ?? '').toString();
+                                      final c = _parseColor(_eventColorHex(raw));
+                                      return InputChip(
+                                        avatar: Container(
+                                          width: 14,
+                                          height: 14,
+                                          decoration: BoxDecoration(
+                                            color: c,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        label: Text(_eventName(raw)),
+                                        onPressed: () => _editEventCategory(item),
+                                        onDeleted: () => _deleteItem(item['id']),
+                                      );
+                                    }).toList(),
+                                  ),
+                              ],
+                            );
+                          }),
+                        ] else if (section == 'irrigation_log') ...[
                           Builder(builder: (_) {
                             final activityItems = _items
                                 .where((i) =>
