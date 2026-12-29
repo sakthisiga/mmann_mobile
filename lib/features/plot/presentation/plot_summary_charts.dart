@@ -113,6 +113,9 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
           'date': displayDate,
           'rawDate': hDate,
           'crop': '$cropName ($rLabel)',
+          'rawCropName': cropName,
+          'rawQty': double.tryParse('${r['quantity'] ?? 0}') ?? 0.0,
+          'rawUnit': (r['unit'] ?? '').toString(),
           'qty': '${r['quantity'] ?? ''} ${r['unit'] ?? ''}'.trim(),
           'saleAmount': saleAmt,
           'received': received,
@@ -282,19 +285,65 @@ class _PlotSummaryChartsState extends ConsumerState<PlotSummaryCharts> {
             _kpiCard(loc.tr('i18n_net_profit'), formatInr(net), net >= 0 ? const Color(0xFF059669) : const Color(0xFFDC2626), cardBg, border, ink, muted),
             _kpiCard(loc.tr('i18n_pending_balance'), formatInr(pending), const Color(0xFF1423C8), cardBg, border, ink, muted),
             ...() {
+              bool isCoconut(String raw) {
+                final n = raw.toLowerCase();
+                return n.contains('coconut') ||
+                    n.contains('தென்னை') ||
+                    n.contains('కొబ్బరి') ||
+                    n.contains('ತೆಂಗು') ||
+                    n.contains('തെങ്ങ്');
+              }
+
               int bearing = 0;
               for (final c in widget.cropCycles) {
-                final cname = (c['cropName'] ?? '').toString().toLowerCase();
-                if (!cname.contains('coconut') && !cname.contains('தென்னை')) continue;
-                bearing += int.tryParse('${c['bearingTrees'] ?? 0}') ?? 0;
+                if (!isCoconut((c['cropName'] ?? '').toString())) continue;
+                final rawB = c['bearingTrees'];
+                bearing += rawB is num
+                    ? rawB.toInt()
+                    : (double.tryParse('${rawB ?? 0}')?.toInt() ?? 0);
               }
               if (bearing <= 0) return const <Widget>[];
-              final perTree = net / bearing;
+              final perTree = (net + pending) / bearing;
+
+              double totalCoconuts = 0;
+              for (final r in activeRounds) {
+                final rc = (r['rawCropName'] ?? r['crop'] ?? '').toString();
+                if (!isCoconut(rc)) continue;
+                final unit = (r['rawUnit'] ?? r['qty'] ?? '').toString().toLowerCase();
+                if (unit.contains('kg') ||
+                    unit.contains('ton') ||
+                    unit.contains('quintal') ||
+                    unit.contains('litre') ||
+                    unit.contains('ml')) {
+                  continue;
+                }
+                final rawQty = r['rawQty'];
+                if (rawQty != null) {
+                  totalCoconuts += double.tryParse('$rawQty') ?? 0;
+                } else {
+                  final match = RegExp(r'[\d.]+').firstMatch((r['qty'] ?? '').toString());
+                  if (match != null) {
+                    totalCoconuts += double.tryParse(match.group(0)!) ?? 0;
+                  }
+                }
+              }
+              final roundedTotal = totalCoconuts.round();
+              final nutsPerTreeStr = '${(totalCoconuts / bearing).round()}';
+
               return [
                 _kpiCard(
                   '${perTree >= 0 ? loc.tr('i18n_profit') : loc.tr('i18n_loss')} / Tree ($bearing)',
                   formatInr(perTree),
                   perTree >= 0 ? const Color(0xFF059669) : const Color(0xFFDC2626),
+                  cardBg,
+                  border,
+                  ink,
+                  muted,
+                ),
+                _kpiCard(
+                  '${loc.tr('i18n_coconuts_per_tree')} ($roundedTotal / $bearing)',
+                  nutsPerTreeStr,
+                  const Color(0xFF0891B2),
                   cardBg,
                   border,
                   ink,

@@ -21,6 +21,7 @@ class _PortfolioAnalyticsWidgetState
   String _progressView = 'farm';
   String _farmFilter = 'ALL';
   final Set<String> _selectedYears = {};
+  String _selectedCrop = 'ALL';
   List<Map<String, dynamic>> _farms = [];
   List<Map<String, dynamic>> _plots = [];
   List<Map<String, dynamic>> _activities = [];
@@ -277,20 +278,78 @@ class _PortfolioAnalyticsWidgetState
     }
     final availableYears = yearSet.toList()..sort((a, b) => b.compareTo(a));
 
+    final cropMap = <String, String>{};
+    void addCrop(dynamic raw) {
+      final name = (raw ?? '').toString().trim();
+      if (name.isEmpty) return;
+      final key = name.toLowerCase();
+      cropMap.putIfAbsent(key, () => name);
+    }
+
+    for (final c in _cycles) {
+      addCrop(c['cropName']);
+    }
+    for (final r in _rounds) {
+      addCrop(r['cropName']);
+    }
+    final availableCrops = cropMap.values.toList()..sort((a, b) => a.compareTo(b));
+
+    bool matchesCropName(dynamic raw) {
+      if (_selectedCrop == 'ALL') return true;
+      return (raw ?? '').toString().trim().toLowerCase() == _selectedCrop.trim().toLowerCase();
+    }
+
+    Set<dynamic>? activeCropPlotIds;
+    if (_selectedCrop != 'ALL') {
+      activeCropPlotIds = <dynamic>{};
+      for (final c in _cycles) {
+        if (matchesCropName(c['cropName']) && c['plotId'] != null) {
+          activeCropPlotIds.add(c['plotId']);
+        }
+      }
+      for (final r in _rounds) {
+        if (matchesCropName(r['cropName']) && r['plotId'] != null) {
+          activeCropPlotIds.add(r['plotId']);
+        }
+      }
+    }
+
     bool matchesYear(dynamic d) {
       if (_selectedYears.isEmpty) return true;
       final s = (d ?? '').toString();
       return s.length >= 4 && _selectedYears.contains(s.substring(0, 4));
     }
 
-    final fActivities = _activities.where((a) => matchesYear(a['date'])).toList();
-    final fExpenses = _expenses.where((e) => matchesYear(e['date'])).toList();
-    final fIncomes = _incomes.where((i) => matchesYear(i['date'])).toList();
-    final fRounds = _rounds.where((r) => matchesYear(r['harvestDate'])).toList();
+    final fActivities = _activities
+        .where((a) =>
+            matchesYear(a['date']) &&
+            (activeCropPlotIds == null || activeCropPlotIds.contains(a['plotId'])))
+        .toList();
+    final fExpenses = _expenses
+        .where((e) =>
+            matchesYear(e['date']) &&
+            (activeCropPlotIds == null || activeCropPlotIds.contains(e['plotId'])))
+        .toList();
+    final fIncomes = _incomes
+        .where((i) =>
+            matchesYear(i['date']) &&
+            (activeCropPlotIds == null || activeCropPlotIds.contains(i['plotId'])))
+        .toList();
+    final fRounds = _rounds
+        .where((r) => matchesYear(r['harvestDate']) && matchesCropName(r['cropName']))
+        .toList();
 
-    final visiblePlots = _farmFilter == 'ALL'
-        ? _plots
-        : _plots.where((p) => p['farmId'] == _farmFilter).toList();
+    final visiblePlots = (_farmFilter == 'ALL'
+            ? _plots
+            : _plots.where((p) => p['farmId'] == _farmFilter))
+        .where((p) => activeCropPlotIds == null || activeCropPlotIds.contains(p['id']))
+        .toList();
+    final visibleFarms = _farms
+        .where((f) =>
+            (_farmFilter == 'ALL' || f['id'] == _farmFilter) &&
+            (activeCropPlotIds == null ||
+                _plots.any((p) => p['farmId'] == f['id'] && activeCropPlotIds!.contains(p['id']))))
+        .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -341,7 +400,188 @@ class _PortfolioAnalyticsWidgetState
             ],
           ),
         ],
+        if (availableCrops.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('${loc.tr('pa_crops')}:',
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+              FilterChip(
+                label: Text(
+                  loc.tr('pa_all_crops'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: _selectedCrop == 'ALL' ? Colors.white : null,
+                  ),
+                ),
+                selected: _selectedCrop == 'ALL',
+                selectedColor: const Color(0xFF059669),
+                onSelected: (_) => setState(() => _selectedCrop = 'ALL'),
+                visualDensity: VisualDensity.compact,
+              ),
+              ...availableCrops.map((crop) {
+                final selected = _selectedCrop == crop;
+                return FilterChip(
+                  label: Text(
+                    crop,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: selected ? Colors.white : null,
+                    ),
+                  ),
+                  selected: selected,
+                  selectedColor: const Color(0xFF059669),
+                  onSelected: (_) => setState(() => _selectedCrop = crop),
+                  visualDensity: VisualDensity.compact,
+                );
+              }),
+            ],
+          ),
+        ],
         const SizedBox(height: 10),
+        ...() {
+          bool isCoconut(String raw) {
+            final n = raw.toLowerCase();
+            return n.contains('coconut') ||
+                n.contains('தென்னை') ||
+                n.contains('కొబ్బరి') ||
+                n.contains('ತೆಂಗು') ||
+                n.contains('തെങ്ങ്');
+          }
+
+          final plotIds = <dynamic>{};
+          int trees = 0;
+          for (final c in _cycles) {
+            if (!isCoconut((c['cropName'] ?? '').toString())) continue;
+            if (_selectedCrop != 'ALL' && !matchesCropName(c['cropName'])) continue;
+            if (activeCropPlotIds != null && !activeCropPlotIds.contains(c['plotId'])) continue;
+            final rawB = c['bearingTrees'];
+            final b = rawB is num
+                ? rawB.toInt()
+                : (double.tryParse('${rawB ?? 0}')?.toInt() ?? 0);
+            if (b > 0 && c['plotId'] != null) {
+              trees += b;
+              plotIds.add(c['plotId']);
+            }
+          }
+          if (trees <= 0 || plotIds.isEmpty) return const <Widget>[];
+
+          final cocoInc = fIncomes
+              .where((i) => plotIds.contains(i['plotId']))
+              .fold<double>(0, (s, i) => s + ((i['amount'] as num?)?.toDouble() ?? 0));
+          final cocoPending = fRounds
+              .where((r) => plotIds.contains(r['plotId']))
+              .fold<double>(0, (s, r) => s + (double.tryParse('${r['balance'] ?? 0}') ?? 0));
+          final cocoExp = fExpenses
+              .where((e) => plotIds.contains(e['plotId']))
+              .fold<double>(0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
+          final perTree = (cocoInc + cocoPending - cocoExp) / trees;
+
+          double coconuts = 0;
+          for (final r in fRounds) {
+            if (!plotIds.contains(r['plotId'])) continue;
+            if (!isCoconut((r['cropName'] ?? '').toString())) continue;
+            final unit = (r['unit'] ?? '').toString().toLowerCase();
+            if (unit.contains('kg') ||
+                unit.contains('ton') ||
+                unit.contains('quintal') ||
+                unit.contains('litre') ||
+                unit.contains('ml')) {
+              continue;
+            }
+            coconuts += double.tryParse('${r['quantity'] ?? 0}') ?? 0;
+          }
+          final roundedCoconuts = coconuts.round();
+          final nutsPerTree = (roundedCoconuts / trees).round();
+
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          final muted = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+          final isProfit = perTree >= 0;
+          final profitColor = isProfit ? const Color(0xFF059669) : const Color(0xFFDC2626);
+          final profitBg = isProfit
+              ? (isDark ? const Color(0xFF052E16).withValues(alpha: 0.45) : const Color(0xFFECFDF5))
+              : (isDark ? const Color(0xFF450A0A).withValues(alpha: 0.45) : const Color(0xFFFFF1F2));
+          final profitBorder = isProfit
+              ? (isDark ? const Color(0xFF065F46) : const Color(0xFFA7F3D0))
+              : (isDark ? const Color(0xFF991B1B) : const Color(0xFFFECDD3));
+          const cyanColor = Color(0xFF0891B2);
+          final cyanBg = isDark ? const Color(0xFF083344).withValues(alpha: 0.45) : const Color(0xFFECFEFF);
+          final cyanBorder = isDark ? const Color(0xFF155E75) : const Color(0xFFA5F3FC);
+
+          return [
+            Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: profitBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: profitBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${isProfit ? loc.tr('i18n_profit') : loc.tr('i18n_loss')} / Tree',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: profitColor),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          formatInr(perTree),
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: profitColor),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '$trees trees · ${plotIds.length} ${plotIds.length == 1 ? 'plot' : 'plots'}',
+                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: cyanBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: cyanBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          loc.tr('i18n_coconuts_per_tree'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: cyanColor),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '$nutsPerTree',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: cyanColor),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '$roundedCoconuts / $trees trees',
+                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ];
+        }(),
         PlotSummaryCharts(
           harvestLogs: fRounds
               .map((r) => {
@@ -459,12 +699,16 @@ class _PortfolioAnalyticsWidgetState
                 ),
                 const SizedBox(height: 12),
                 if (_progressView == 'farm')
-                  ..._farms
-                      .where((f) => _farmFilter == 'ALL' || f['id'] == _farmFilter)
-                      .map((f) {
+                  ...visibleFarms.map((f) {
                     final fid = f['id'];
-                    final pCount = _plots.where((p) => p['farmId'] == fid).length;
-                    final cCount = _cycles.where((c) => c['farmId'] == fid).length;
+                    final pCount = _plots
+                        .where((p) =>
+                            p['farmId'] == fid &&
+                            (activeCropPlotIds == null || activeCropPlotIds.contains(p['id'])))
+                        .length;
+                    final cCount = _cycles
+                        .where((c) => c['farmId'] == fid && matchesCropName(c['cropName']))
+                        .length;
                     final exp = fExpenses
                         .where((e) => e['farmId'] == fid)
                         .fold<double>(0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
