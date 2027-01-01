@@ -21,6 +21,7 @@ import 'farm_map_screen.dart';
 import '../../plot/presentation/crop_cycles_screen.dart';
 import '../../finance/presentation/common_finance_screen.dart';
 import '../../calendar/presentation/calendar_screen.dart';
+import '../../calendar/presentation/today_events_dialog.dart';
 import 'portfolio_analytics_widget.dart';
 import 'farm_switcher_widget.dart';
 import 'active_farm_overview_card.dart';
@@ -42,6 +43,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       ref.read(farmNotifierProvider.notifier).loadFarms();
       ref.read(plotNotifierProvider.notifier).loadPlots();
       ref.read(documentNotifierProvider.notifier).loadDocuments();
+      TodayEventsPopup.checkAndShow(context, ref);
     });
   }
 

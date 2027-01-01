@@ -997,7 +997,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
         fileName: fileName,
         bytes: bytes,
       );
-      if (savedPath != null && savedPath.isNotEmpty) {
+      if (savedPath != null && savedPath.toString().isNotEmpty) {
         messenger.showSnackBar(
           SnackBar(content: Text('Saved: $fileName')),
         );

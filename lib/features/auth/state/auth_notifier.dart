@@ -6,6 +6,7 @@ import '../../../core/network/dio_client.dart';
 import '../../../core/storage/database_service.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../farm/state/farm_notifier.dart';
+import '../../calendar/presentation/today_events_dialog.dart';
 import '../data/auth_api_service.dart';
 import '../data/auth_models.dart';
 import 'auth_state.dart';
@@ -488,6 +489,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     await _storageService.clearAll();
     await DatabaseService.clearAll();
     _ref.read(farmNotifierProvider.notifier).reset();
+    TodayEventsPopup.reset();
     state = const AuthState();
   }
 }

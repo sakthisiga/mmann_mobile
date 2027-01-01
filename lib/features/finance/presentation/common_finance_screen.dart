@@ -110,15 +110,12 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
   Map<String, dynamic>? _pickedReceipt;
 
   Future<Map<String, dynamic>?> _pickReceiptFile() async {
-    final result = await FilePicker.pickFiles(
+    final f = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
-      withData: true,
     );
-    if (result == null || result.files.isEmpty) return null;
-    final f = result.files.first;
-    final bytes = f.bytes;
-    if (bytes == null) return null;
+    if (f == null) return null;
+    final bytes = await f.readAsBytes();
     if (bytes.length > 600 * 1024) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

@@ -194,18 +194,12 @@ class _AddDocumentModalState extends ConsumerState<AddDocumentModal> {
 
   Future<void> _pickPdf() async {
     try {
-      final result = await FilePicker.pickFiles(
+      final platformFile = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['pdf'],
-        withData: true,
       );
-      if (result != null && result.files.isNotEmpty) {
-        final platformFile = result.files.first;
-        final bytes = platformFile.bytes ??
-            (platformFile.path != null
-                ? await File(platformFile.path!).readAsBytes()
-                : null);
-        if (bytes == null) return;
+      if (platformFile != null) {
+        final bytes = await platformFile.readAsBytes();
         if (bytes.lengthInBytes > 600 * 1024) {
           setState(() {
             final loc = AppLocalizations(ref.read(localeProvider));
