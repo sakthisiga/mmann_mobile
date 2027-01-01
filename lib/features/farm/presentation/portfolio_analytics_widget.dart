@@ -596,6 +596,268 @@ class _PortfolioAnalyticsWidgetState
           embedded: true,
         ),
         const SizedBox(height: 12),
+        ...() {
+          final statusFarms = visibleFarms;
+          final grouped = <String, Map<String, dynamic>>{};
+          for (final r in fRounds) {
+            final hDate = (r['harvestDate'] ?? '').toString();
+            final hKey = hDate.length >= 10 ? hDate.substring(0, 10) : hDate;
+            final sDate = (r['saleDate'] ?? '').toString();
+            final sKey = sDate.length >= 10 ? sDate.substring(0, 10) : sDate;
+            final unitRaw = (r['unit'] ?? '').toString().trim();
+            final unit = unitRaw.isEmpty ? 'Count' : unitRaw;
+            final key = '$hKey||$sKey||${unit.toLowerCase()}';
+            final row = grouped.putIfAbsent(key, () => {
+              'harvestDate': hKey,
+              'saleDate': sKey,
+              'unit': unit,
+              'farmCounts': <String, double>{},
+              'totalCount': 0.0,
+              'saleAmount': 0.0,
+              'received': 0.0,
+              'balance': 0.0,
+            });
+            final qty = double.tryParse('${r['quantity'] ?? 0}') ?? 0;
+            final sale = double.tryParse('${r['saleAmount'] ?? 0}') ?? 0;
+            final rec = double.tryParse('${r['received'] ?? 0}') ?? 0;
+            final bal = double.tryParse('${r['balance'] ?? 0}') ?? 0;
+            final fid = (r['farmId'] ?? '').toString();
+            if (fid.isNotEmpty) {
+              final fc = row['farmCounts'] as Map<String, double>;
+              fc[fid] = (fc[fid] ?? 0) + qty;
+            }
+            row['totalCount'] = (row['totalCount'] as double) + qty;
+            row['saleAmount'] = (row['saleAmount'] as double) + sale;
+            row['received'] = (row['received'] as double) + rec;
+            row['balance'] = (row['balance'] as double) + bal;
+          }
+
+          final rows = grouped.values.toList()
+            ..sort((a, b) {
+              final da = (a['harvestDate'] as String).isNotEmpty ? a['harvestDate'] as String : a['saleDate'] as String;
+              final db = (b['harvestDate'] as String).isNotEmpty ? b['harvestDate'] as String : b['saleDate'] as String;
+              return db.compareTo(da);
+            });
+
+          String fmtDate(String raw) {
+            if (raw.isEmpty) return '—';
+            final dt = DateTime.tryParse(raw);
+            if (dt == null) return raw;
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            return '${dt.day.toString().padLeft(2, '0')}-${months[dt.month - 1]}-${dt.year}';
+          }
+
+          String fmtNum(double v) {
+            return v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
+          }
+
+          return [
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              loc.tr('hs_title'),
+                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFECFDF5),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                _selectedCrop == 'ALL' ? loc.tr('pa_all_crops') : _selectedCrop,
+                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF047857)),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          '${rows.length} ${rows.length == 1 ? loc.tr('hs_row') : loc.tr('hs_rows')}',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.grey),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (rows.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Center(
+                          child: Text(loc.tr('hs_no_records'), style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                        ),
+                      )
+                    else
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: DataTable(
+                          headingRowHeight: 36,
+                          dataRowMinHeight: 36,
+                          dataRowMaxHeight: 46,
+                          horizontalMargin: 10,
+                          columnSpacing: 16,
+                          headingTextStyle: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800),
+                          dataTextStyle: const TextStyle(fontSize: 11.5),
+                          columns: [
+                            DataColumn(label: Text(loc.tr('hs_harvest_date'))),
+                            DataColumn(label: Text(loc.tr('hs_sale_date'))),
+                            ...statusFarms.map((f) => DataColumn(numeric: true, label: Text('${f['name']}'))),
+                            DataColumn(numeric: true, label: Text(loc.tr('hs_total_count'))),
+                            DataColumn(numeric: true, label: Text(loc.tr('hs_price_per_unit'))),
+                            DataColumn(numeric: true, label: Text(loc.tr('hs_sale_amount'))),
+                            DataColumn(numeric: true, label: Text(loc.tr('hs_payment_received'))),
+                            DataColumn(numeric: true, label: Text(loc.tr('hs_balance'))),
+                            DataColumn(label: Text(loc.tr('hs_status'))),
+                          ],
+                          rows: [
+                            ...rows.map((row) {
+                              final fc = row['farmCounts'] as Map<String, double>;
+                              final totalCnt = row['totalCount'] as double;
+                              final saleAmt = row['saleAmount'] as double;
+                              final recAmt = row['received'] as double;
+                              final balAmt = row['balance'] as double;
+                              final unit = row['unit'] as String;
+                              final pricePer = totalCnt > 0 && saleAmt > 0 ? saleAmt / totalCnt : 0.0;
+                              final statusKey = saleAmt > 0 && balAmt <= 0.01
+                                  ? 'hs_paid'
+                                  : (recAmt > 0.01 ? 'hs_partial_paid' : 'hs_not_paid');
+                              final statusBg = statusKey == 'hs_paid'
+                                  ? const Color(0xFFECFDF5)
+                                  : (statusKey == 'hs_partial_paid' ? const Color(0xFFFFFBEB) : const Color(0xFFFFF1F2));
+                              final statusFg = statusKey == 'hs_paid'
+                                  ? const Color(0xFF047857)
+                                  : (statusKey == 'hs_partial_paid' ? const Color(0xFFB45309) : const Color(0xFFBE123C));
+
+                              return DataRow(
+                                cells: [
+                                  DataCell(Text(fmtDate(row['harvestDate'] as String))),
+                                  DataCell(Text(fmtDate(row['saleDate'] as String))),
+                                  ...statusFarms.map((f) {
+                                    final cnt = fc['${f['id']}'] ?? 0;
+                                    return DataCell(Text(cnt > 0 ? fmtNum(cnt) : '—'));
+                                  }),
+                                  DataCell(Text('${fmtNum(totalCnt)} $unit', style: const TextStyle(fontWeight: FontWeight.w700))),
+                                  DataCell(Text(pricePer > 0 ? '₹${pricePer.toStringAsFixed(pricePer == pricePer.roundToDouble() ? 0 : 2)}/$unit' : '—')),
+                                  DataCell(Text(formatInr(saleAmt), style: const TextStyle(fontWeight: FontWeight.w600))),
+                                  DataCell(Text(formatInr(recAmt), style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF0D9488)))),
+                                  DataCell(Text(
+                                    formatInr(balAmt),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      color: balAmt > 0.01 ? const Color(0xFFD97706) : Colors.grey,
+                                    ),
+                                  )),
+                                  DataCell(Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: statusBg,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      loc.tr(statusKey),
+                                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: statusFg),
+                                    ),
+                                  )),
+                                ],
+                              );
+                            }),
+                            ...() {
+                              final farmTotals = <String, double>{};
+                              double grandCount = 0;
+                              double grandSale = 0;
+                              double grandRec = 0;
+                              double grandBal = 0;
+                              for (final row in rows) {
+                                final fc = row['farmCounts'] as Map<String, double>;
+                                for (final e in fc.entries) {
+                                  farmTotals[e.key] = (farmTotals[e.key] ?? 0) + e.value;
+                                }
+                                grandCount += row['totalCount'] as double;
+                                grandSale += row['saleAmount'] as double;
+                                grandRec += row['received'] as double;
+                                grandBal += row['balance'] as double;
+                              }
+                              final avgPrice = grandCount > 0 && grandSale > 0 ? grandSale / grandCount : 0.0;
+                              final totStatusKey = grandSale > 0 && grandBal <= 0.01
+                                  ? 'hs_paid'
+                                  : (grandRec > 0.01 ? 'hs_partial_paid' : 'hs_not_paid');
+                              final totBg = totStatusKey == 'hs_paid'
+                                  ? const Color(0xFFD1FAE5)
+                                  : (totStatusKey == 'hs_partial_paid' ? const Color(0xFFFEF3C7) : const Color(0xFFFFE4E6));
+                              final totFg = totStatusKey == 'hs_paid'
+                                  ? const Color(0xFF065F46)
+                                  : (totStatusKey == 'hs_partial_paid' ? const Color(0xFF92400E) : const Color(0xFF9F1239));
+                              final isDark = Theme.of(context).brightness == Brightness.dark;
+                              return [
+                                DataRow(
+                                  color: WidgetStatePropertyAll(
+                                    isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                                  ),
+                                  cells: [
+                                    DataCell(Text(
+                                      loc.tr('i18n_total').toUpperCase(),
+                                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 11),
+                                    )),
+                                    const DataCell(Text('')),
+                                    ...statusFarms.map((f) {
+                                      final cnt = farmTotals['${f['id']}'] ?? 0;
+                                      return DataCell(Text(
+                                        cnt > 0 ? fmtNum(cnt) : '—',
+                                        style: const TextStyle(fontWeight: FontWeight.w800),
+                                      ));
+                                    }),
+                                    DataCell(Text(fmtNum(grandCount), style: const TextStyle(fontWeight: FontWeight.w900))),
+                                    DataCell(Text(
+                                      avgPrice > 0 ? '₹${avgPrice.toStringAsFixed(avgPrice == avgPrice.roundToDouble() ? 0 : 2)}' : '—',
+                                      style: const TextStyle(fontWeight: FontWeight.w800),
+                                    )),
+                                    DataCell(Text(formatInr(grandSale), style: const TextStyle(fontWeight: FontWeight.w900))),
+                                    DataCell(Text(
+                                      formatInr(grandRec),
+                                      style: const TextStyle(fontWeight: FontWeight.w900, color: Color(0xFF0F766E)),
+                                    )),
+                                    DataCell(Text(
+                                      formatInr(grandBal),
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        color: grandBal > 0.01 ? const Color(0xFFD97706) : Colors.grey,
+                                      ),
+                                    )),
+                                    DataCell(Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: totBg,
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        loc.tr(totStatusKey),
+                                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: totFg),
+                                      ),
+                                    )),
+                                  ],
+                                ),
+                              ];
+                            }(),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ];
+        }(),
         Builder(builder: (context) {
           final isDark = Theme.of(context).brightness == Brightness.dark;
           final gridColor = isDark ? const Color(0xFF252B37) : const Color(0xFFE9ECF1);

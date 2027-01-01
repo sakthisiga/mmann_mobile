@@ -97,6 +97,11 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     final baseTabs =
         _customCategories.isNotEmpty ? _customCategories : _categories;
     final categoryTabs = <String>[...baseTabs];
+    for (final fixed in const ['Income Receipts', 'Payment Receipts']) {
+      if (!categoryTabs.any((c) => c.toLowerCase() == fixed.toLowerCase())) {
+        categoryTabs.add(fixed);
+      }
+    }
     for (final d in allDocs) {
       if (d.category.isNotEmpty &&
           !categoryTabs.any((c) =>

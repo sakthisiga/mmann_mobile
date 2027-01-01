@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,7 @@ import '../../../core/localization/app_localizations.dart';
 import '../../../core/utils/formatters.dart';
 import '../../document/data/document_model.dart';
 import '../../document/presentation/add_document_modal.dart';
+import '../../document/presentation/receipt_preview_dialog.dart';
 import '../../document/state/document_notifier.dart';
 import 'crop_cycles_screen.dart';
 import 'plot_summary_charts.dart';
@@ -193,6 +195,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
   Future<void> _saveLocalLogs() async {}
 
   bool _isSavingLog = false;
+  String? _lastSavedLogId;
 
   Future<bool> _persistLog(
     String kind,
@@ -201,13 +204,18 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
   }) async {
     if (_isSavingLog) return false;
     _isSavingLog = true;
+    _lastSavedLogId = null;
     try {
       final dio = ref.read(dioProvider);
       final plotId = widget.plot.id;
       if (existingId != null && existingId.isNotEmpty) {
         await dio.put('/v1/plots/$plotId/$kind/$existingId', data: entry);
+        _lastSavedLogId = existingId;
       } else {
-        await dio.post('/v1/plots/$plotId/$kind', data: entry);
+        final res = await dio.post('/v1/plots/$plotId/$kind', data: entry);
+        if (res.data is Map && res.data['id'] != null) {
+          _lastSavedLogId = res.data['id'].toString();
+        }
       }
       await _loadLocalLogs();
       return true;
@@ -240,6 +248,7 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(documentNotifierProvider);
 
     return Column(
       children: [
@@ -1176,6 +1185,19 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             onDelete: (idx) => _deleteLog('expenses', _expenses[idx]),
             visibleCount: _expenseVisible,
             onLoadMore: () => setState(() => _expenseVisible += 20),
+            extraActionBuilder: (item) {
+              final rec = _findReceiptFor('expense', item);
+              if (rec == null) return null;
+              return IconButton(
+                tooltip: 'View Receipt',
+                icon: const Icon(
+                  Icons.receipt_long_outlined,
+                  size: 19,
+                  color: Color(0xFF0F766E),
+                ),
+                onPressed: () => showReceiptPreviewDialog(context, rec),
+              );
+            },
           ),
         ),
       ],
@@ -1641,6 +1663,80 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
     );
   }
 
+  Future<Map<String, dynamic>?> _pickReceiptFile() async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty) return null;
+    final f = result.files.first;
+    final bytes = f.bytes;
+    if (bytes == null) return null;
+    if (bytes.length > 600 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Receipt file must be under 600 KB.')),
+        );
+      }
+      return null;
+    }
+    final ext = (f.extension ?? '').toLowerCase();
+    final mime = ext == 'pdf'
+        ? 'application/pdf'
+        : (ext == 'jpg' || ext == 'jpeg')
+            ? 'image/jpeg'
+            : ext == 'webp'
+                ? 'image/webp'
+                : 'image/png';
+    return {
+      'fileName': f.name,
+      'mimeType': mime,
+      'fileSizeBytes': bytes.length,
+      'fileDataUrl': 'data:$mime;base64,${base64Encode(bytes)}',
+    };
+  }
+
+  FarmDocumentModel? _findReceiptFor(String kind, Map<String, dynamic> item) {
+    final docs = ref.read(documentNotifierProvider).documentsList;
+    if (docs.isEmpty) return null;
+    final id = (item['id'] ?? '').toString();
+    final cat = kind == 'income' ? 'Income Receipts' : 'Payment Receipts';
+    if (id.isNotEmpty) {
+      final tag = '[ref:$kind:$id]';
+      for (final d in docs) {
+        if ((d.notes ?? '').contains(tag)) return d;
+      }
+    }
+    final date = (item['date'] ?? '').toString();
+    final rawDate = date.length >= 10 ? date.substring(0, 10) : date;
+    final amt = num.tryParse('${item['amount'] ?? ''}');
+    final amtStr = amt != null
+        ? '₹${amt % 1 == 0 ? amt.toInt() : amt}'
+        : '';
+    for (final d in docs) {
+      if (d.category != cat) continue;
+      if (d.plotId != null && d.plotId!.isNotEmpty && d.plotId != widget.plot.id) {
+        continue;
+      }
+      final issue = (d.issueDate ?? '').length >= 10
+          ? d.issueDate!.substring(0, 10)
+          : (d.issueDate ?? '');
+      if (rawDate.isNotEmpty && issue == rawDate && amtStr.isNotEmpty && d.title.contains(amtStr)) {
+        return d;
+      }
+    }
+    return null;
+  }
+
+  String _withRefTag(String notes, String kind, String? recordId) {
+    final trimmed = notes.trim();
+    if (recordId == null || recordId.isEmpty) return trimmed;
+    final tag = '[ref:$kind:$recordId]';
+    if (trimmed.contains(tag)) return trimmed;
+    return trimmed.isEmpty ? tag : '$trimmed $tag';
+  }
+
   Future<void> _showExpenseDialog(
       Map<String, dynamic>? existing, int? idx) async {
     final activityTypes = List<String>.from(getActivityTypesList(_autocompleteSettings));
@@ -1660,6 +1756,9 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
     final notesCtrl = TextEditingController(text: existing?['notes'] ?? '');
     String date = (existing?['date'] ?? DateTime.now().toIso8601String()).toString().substring(0, 10);
     String? inlineError;
+    final FarmDocumentModel? existingReceipt =
+        existing != null ? _findReceiptFor('expense', existing) : null;
+    Map<String, dynamic>? pickedReceipt;
 
     await showDialog(
       context: context,
@@ -1715,6 +1814,40 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                 ),
                 const SizedBox(height: 12),
                 TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (existingReceipt != null)
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.visibility_outlined, size: 16),
+                          label: const Text('View Receipt', style: TextStyle(fontSize: 12)),
+                          onPressed: () => showReceiptPreviewDialog(ctx, existingReceipt),
+                        ),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.attach_file, size: 16),
+                        label: Text(
+                          existingReceipt != null ? 'Replace Receipt' : 'Attach Payment Receipt',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onPressed: () async {
+                          final r = await _pickReceiptFile();
+                          if (r != null) setDialogState(() => pickedReceipt = r);
+                        },
+                      ),
+                      if (pickedReceipt != null)
+                        Chip(
+                          label: Text('${pickedReceipt!['fileName']}', style: const TextStyle(fontSize: 11)),
+                          onDeleted: () => setDialogState(() => pickedReceipt = null),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
+                  ),
+                ),
                 if (inlineError != null) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -1753,6 +1886,37 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                   entry,
                   existingId: existing?['id']?.toString(),
                 );
+                if (ok && pickedReceipt != null) {
+                  final savedId = _lastSavedLogId ?? existing?['id']?.toString();
+                  final taggedNotes = _withRefTag(notesCtrl.text, 'expense', savedId);
+                  if (existingReceipt != null) {
+                    await ref.read(documentNotifierProvider.notifier).updateDocument(
+                          id: existingReceipt.id,
+                          plotId: widget.plot.id,
+                          title: '${selectedCategory.trim()} — ₹$amt',
+                          category: 'Payment Receipts',
+                          issueDate: date,
+                          fileName: pickedReceipt!['fileName'] as String?,
+                          mimeType: pickedReceipt!['mimeType'] as String?,
+                          fileSizeBytes: pickedReceipt!['fileSizeBytes'] as int?,
+                          fileDataUrl: pickedReceipt!['fileDataUrl'] as String?,
+                          notes: taggedNotes,
+                        );
+                  } else {
+                    await ref.read(documentNotifierProvider.notifier).createDocument(
+                          farmId: widget.plot.farmId,
+                          plotId: widget.plot.id,
+                          title: '${selectedCategory.trim()} — ₹$amt',
+                          category: 'Payment Receipts',
+                          issueDate: date,
+                          fileName: pickedReceipt!['fileName'] as String?,
+                          mimeType: pickedReceipt!['mimeType'] as String?,
+                          fileSizeBytes: pickedReceipt!['fileSizeBytes'] as int?,
+                          fileDataUrl: pickedReceipt!['fileDataUrl'] as String?,
+                          notes: taggedNotes,
+                        );
+                  }
+                }
                 if (ok && ctx.mounted) Navigator.pop(ctx);
               },
               child: const Text('Save'),
@@ -1799,18 +1963,34 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
             visibleCount: _incomeVisible,
             onLoadMore: () => setState(() => _incomeVisible += 20),
             extraActionBuilder: (item) {
+              final rec = _findReceiptFor('income', item);
               final src = (item['source'] ?? '').toString();
-              if (!RegExp(r'[A-Z][a-z]{2}-\d{4}\s+#\d+').hasMatch(src)) {
-                return null;
-              }
-              return IconButton(
-                tooltip: 'View Round Details',
-                icon: const Icon(
-                  Icons.info_outline_rounded,
-                  size: 19,
-                  color: Color(0xFF1423C8),
-                ),
-                onPressed: () => _openRoundDetailForIncome(src),
+              final hasRound = RegExp(r'[A-Z][a-z]{2}-\d{4}\s+#\d+').hasMatch(src);
+              if (rec == null && !hasRound) return null;
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (rec != null)
+                    IconButton(
+                      tooltip: 'View Receipt',
+                      icon: const Icon(
+                        Icons.receipt_long_outlined,
+                        size: 19,
+                        color: Color(0xFF0F766E),
+                      ),
+                      onPressed: () => showReceiptPreviewDialog(context, rec),
+                    ),
+                  if (hasRound)
+                    IconButton(
+                      tooltip: 'View Round Details',
+                      icon: const Icon(
+                        Icons.info_outline_rounded,
+                        size: 19,
+                        color: Color(0xFF1423C8),
+                      ),
+                      onPressed: () => _openRoundDetailForIncome(src),
+                    ),
+                ],
               );
             },
           ),
@@ -1858,6 +2038,9 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
       } catch (_) {}
     }
     if (!mounted) return;
+    final FarmDocumentModel? existingIncomeReceipt =
+        existing != null ? _findReceiptFor('income', existing) : null;
+    Map<String, dynamic>? pickedIncomeReceipt;
     final cropSources = <String>{
       ...roundsByCrop.keys,
       ...sourceOpts,
@@ -2032,6 +2215,40 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                     maxLines: 2,
                     decoration: const InputDecoration(labelText: 'Notes'),
                   ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (existingIncomeReceipt != null)
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.visibility_outlined, size: 16),
+                            label: const Text('View Receipt', style: TextStyle(fontSize: 12)),
+                            onPressed: () => showReceiptPreviewDialog(ctx, existingIncomeReceipt),
+                          ),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.attach_file, size: 16),
+                          label: Text(
+                            existingIncomeReceipt != null ? 'Replace Receipt' : 'Attach Income Receipt',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onPressed: () async {
+                            final r = await _pickReceiptFile();
+                            if (r != null) setDialogState(() => pickedIncomeReceipt = r);
+                          },
+                        ),
+                        if (pickedIncomeReceipt != null)
+                          Chip(
+                            label: Text('${pickedIncomeReceipt!['fileName']}', style: const TextStyle(fontSize: 11)),
+                            onDeleted: () => setDialogState(() => pickedIncomeReceipt = null),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                      ],
+                    ),
+                  ),
                   if (inlineError != null) ...[
                     const SizedBox(height: 8),
                     Text(
@@ -2084,6 +2301,37 @@ class _PlotDetailSheetState extends ConsumerState<PlotDetailSheet>
                     entry,
                     existingId: existing?['id']?.toString(),
                   );
+                  if (ok && pickedIncomeReceipt != null) {
+                    final savedId = _lastSavedLogId ?? existing?['id']?.toString();
+                    final taggedNotes = _withRefTag(notesCtrl.text, 'income', savedId);
+                    if (existingIncomeReceipt != null) {
+                      await ref.read(documentNotifierProvider.notifier).updateDocument(
+                            id: existingIncomeReceipt.id,
+                            plotId: widget.plot.id,
+                            title: '$resolved — ₹$amt',
+                            category: 'Income Receipts',
+                            issueDate: date,
+                            fileName: pickedIncomeReceipt!['fileName'] as String?,
+                            mimeType: pickedIncomeReceipt!['mimeType'] as String?,
+                            fileSizeBytes: pickedIncomeReceipt!['fileSizeBytes'] as int?,
+                            fileDataUrl: pickedIncomeReceipt!['fileDataUrl'] as String?,
+                            notes: taggedNotes,
+                          );
+                    } else {
+                      await ref.read(documentNotifierProvider.notifier).createDocument(
+                            farmId: widget.plot.farmId,
+                            plotId: widget.plot.id,
+                            title: '$resolved — ₹$amt',
+                            category: 'Income Receipts',
+                            issueDate: date,
+                            fileName: pickedIncomeReceipt!['fileName'] as String?,
+                            mimeType: pickedIncomeReceipt!['mimeType'] as String?,
+                            fileSizeBytes: pickedIncomeReceipt!['fileSizeBytes'] as int?,
+                            fileDataUrl: pickedIncomeReceipt!['fileDataUrl'] as String?,
+                            notes: taggedNotes,
+                          );
+                    }
+                  }
                   if (ok && ctx.mounted) Navigator.pop(ctx);
                 },
                 child: const Text('Save'),

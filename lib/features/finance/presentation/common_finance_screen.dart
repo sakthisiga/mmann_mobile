@@ -1,8 +1,13 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/farm_activities.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/network/dio_client.dart';
+import '../../document/data/document_model.dart';
+import '../../document/presentation/receipt_preview_dialog.dart';
+import '../../document/state/document_notifier.dart';
 import '../../settings/state/autocomplete_settings_provider.dart';
 import '../../../core/utils/formatters.dart';
 import '../../farm/state/farm_notifier.dart';
@@ -102,12 +107,91 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
   String _historyRoundFilter = 'ALL';
   int _historyVisible = 20;
   bool _loadingEntries = false;
+  Map<String, dynamic>? _pickedReceipt;
+
+  Future<Map<String, dynamic>?> _pickReceiptFile() async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty) return null;
+    final f = result.files.first;
+    final bytes = f.bytes;
+    if (bytes == null) return null;
+    if (bytes.length > 600 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Receipt file must be under 600 KB.')),
+        );
+      }
+      return null;
+    }
+    final ext = (f.extension ?? '').toLowerCase();
+    final mime = ext == 'pdf'
+        ? 'application/pdf'
+        : (ext == 'jpg' || ext == 'jpeg')
+            ? 'image/jpeg'
+            : ext == 'webp'
+                ? 'image/webp'
+                : 'image/png';
+    return {
+      'fileName': f.name,
+      'mimeType': mime,
+      'fileSizeBytes': bytes.length,
+      'fileDataUrl': 'data:$mime;base64,${base64Encode(bytes)}',
+    };
+  }
+
+  Future<void> _pickReceipt() async {
+    final r = await _pickReceiptFile();
+    if (r != null && mounted) {
+      setState(() => _pickedReceipt = r);
+    }
+  }
+
+  FarmDocumentModel? _findReceiptForBatch(Map<String, dynamic> entry) {
+    final docs = ref.read(documentNotifierProvider).documentsList;
+    if (docs.isEmpty) return null;
+    final batchId = (entry['batchId'] ?? '').toString();
+    final isIncome = entry['type'] == 'income';
+    final cat = isIncome ? 'Income Receipts' : 'Payment Receipts';
+    if (batchId.isNotEmpty) {
+      final tag = '[ref:batch:$batchId]';
+      for (final d in docs) {
+        if ((d.notes ?? '').contains(tag)) return d;
+      }
+    }
+    final date = (entry['date'] ?? '').toString();
+    final rawDate = date.length >= 10 ? date.substring(0, 10) : date;
+    final amt = num.tryParse('${entry['totalAmount'] ?? ''}');
+    final amtStr = amt != null
+        ? '₹${amt % 1 == 0 ? amt.toInt() : amt}'
+        : '';
+    for (final d in docs) {
+      if (d.category != cat) continue;
+      final issue = (d.issueDate ?? '').length >= 10
+          ? d.issueDate!.substring(0, 10)
+          : (d.issueDate ?? '');
+      if (rawDate.isNotEmpty && issue == rawDate && amtStr.isNotEmpty && d.title.contains(amtStr)) {
+        return d;
+      }
+    }
+    return null;
+  }
+
+  String _withBatchRefTag(String notes, String? batchId) {
+    final trimmed = notes.trim();
+    if (batchId == null || batchId.isEmpty) return trimmed;
+    final tag = '[ref:batch:$batchId]';
+    if (trimmed.contains(tag)) return trimmed;
+    return trimmed.isEmpty ? tag : '$trimmed $tag';
+  }
 
   @override
   void initState() {
     super.initState();
     _loadAll();
-    _loadBulkEntries();
   }
 
   String _roundDetailForItem(Map<String, dynamic> it) {
@@ -218,6 +302,8 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
       (s, it) => s + (double.tryParse('${it['amount'] ?? 0}') ?? 0),
     );
     final totalCtrl = TextEditingController(text: initTotal.toStringAsFixed(2));
+    final FarmDocumentModel? existingReceipt = _findReceiptForBatch(entry);
+    Map<String, dynamic>? editPickedReceipt;
     String? dialogError;
 
     final saved = await showDialog<bool>(
@@ -453,6 +539,42 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                       style: const TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (existingReceipt != null)
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.visibility_outlined, size: 16),
+                          label: const Text('View Receipt', style: TextStyle(fontSize: 12)),
+                          onPressed: () => showReceiptPreviewDialog(ctx, existingReceipt),
+                        ),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.attach_file, size: 16),
+                        label: Text(
+                          existingReceipt != null
+                              ? 'Replace Receipt'
+                              : (isExpense ? 'Attach Payment Receipt' : 'Attach Income Receipt'),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onPressed: () async {
+                          final r = await _pickReceiptFile();
+                          if (r != null) setDialogState(() => editPickedReceipt = r);
+                        },
+                      ),
+                      if (editPickedReceipt != null)
+                        Chip(
+                          label: Text('${editPickedReceipt!['fileName']}', style: const TextStyle(fontSize: 11)),
+                          onDeleted: () => setDialogState(() => editPickedReceipt = null),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -495,6 +617,56 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                 'amount': double.tryParse(itemCtrls[i].text.trim()) ?? 0,
               }),
         });
+        if (editPickedReceipt != null) {
+          final batchId = entry['batchId']?.toString();
+          final cat = isExpense ? 'Payment Receipts' : 'Income Receipts';
+          final newTotal = itemCtrls.fold<double>(
+            0,
+            (s, c) => s + (double.tryParse(c.text.trim()) ?? 0),
+          );
+          final recTitle =
+              '${isExpense ? 'Common Expense' : 'Common Income'}${selectedCat.isNotEmpty ? ' — $selectedCat' : ''} (₹${newTotal % 1 == 0 ? newTotal.toInt() : newTotal})';
+          final taggedNotes = _withBatchRefTag(notesCtrl.text, batchId);
+          final firstPlotId = rawItems.isNotEmpty ? rawItems.first['plotId']?.toString() : null;
+          if (existingReceipt != null) {
+            await ref.read(documentNotifierProvider.notifier).updateDocument(
+                  id: existingReceipt.id,
+                  plotId: existingReceipt.plotId ?? firstPlotId,
+                  title: recTitle,
+                  category: cat,
+                  issueDate: dateCtrl.text.trim(),
+                  fileName: editPickedReceipt!['fileName'] as String?,
+                  mimeType: editPickedReceipt!['mimeType'] as String?,
+                  fileSizeBytes: editPickedReceipt!['fileSizeBytes'] as int?,
+                  fileDataUrl: editPickedReceipt!['fileDataUrl'] as String?,
+                  notes: taggedNotes,
+                );
+          } else {
+            final plots = ref.read(plotNotifierProvider).plotsList;
+            String? recFarmId;
+            for (final p in plots) {
+              if (p.id == firstPlotId) {
+                recFarmId = p.farmId;
+                break;
+              }
+            }
+            recFarmId ??= ref.read(farmNotifierProvider).activeFarm?.id;
+            if (recFarmId != null) {
+              await ref.read(documentNotifierProvider.notifier).createDocument(
+                    farmId: recFarmId,
+                    plotId: firstPlotId,
+                    title: recTitle,
+                    category: cat,
+                    issueDate: dateCtrl.text.trim(),
+                    fileName: editPickedReceipt!['fileName'] as String?,
+                    mimeType: editPickedReceipt!['mimeType'] as String?,
+                    fileSizeBytes: editPickedReceipt!['fileSizeBytes'] as int?,
+                    fileDataUrl: editPickedReceipt!['fileDataUrl'] as String?,
+                    notes: taggedNotes,
+                  );
+            }
+          }
+        }
         if (mounted) {
           await _loadBulkEntries();
           await _loadAll();
@@ -611,61 +783,53 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
         });
       }
 
+      // Single batched bootstrap request instead of 3-wave N+1 HTTP waterfalls
+      final bootstrapFuture = dio
+          .get('/v1/finance/bootstrap')
+          .then((res) => res.data is Map ? Map<String, dynamic>.from(res.data as Map) : <String, dynamic>{})
+          .catchError((_) => <String, dynamic>{});
+
+      final results = await Future.wait([bootstrapFuture, settingsFuture]);
+      final bootstrap = results[0] as Map<String, dynamic>;
+      final List<Map<String, dynamic>> settings = results[1] as List<Map<String, dynamic>>;
+
+      final rawCycles = (bootstrap['cycles'] is List ? bootstrap['cycles'] as List : const []);
+      final rawRounds = (bootstrap['rounds'] is List ? bootstrap['rounds'] as List : const []);
+      final rawIncomes = (bootstrap['incomes'] is List ? bootstrap['incomes'] as List : const []);
+      final rawBulkEntries = (bootstrap['bulkEntries'] is List ? bootstrap['bulkEntries'] as List : const []);
+
       final Map<String, List<Map<String, dynamic>>> cyclesByPlot = {};
       final List<Map<String, dynamic>> allCycles = [];
-      final cycleResponses = await Future.wait(farms.map((f) async {
-        try {
-          final res = await dio.get('/v1/farms/${f.id}/crop-cycles');
-          return res.data is List ? res.data as List : const [];
-        } catch (_) {
-          return const [];
-        }
-      }));
-      for (final list in cycleResponses) {
-        for (final raw in list) {
-          final cyc = Map<String, dynamic>.from(raw);
-          final pid = cyc['plotId']?.toString();
-          if (pid != null && cyc['id'] != null) {
-            allCycles.add(cyc);
-            cyclesByPlot.putIfAbsent(pid, () => []).add(cyc);
-          }
+      for (final raw in rawCycles) {
+        final cyc = Map<String, dynamic>.from(raw as Map);
+        final pid = cyc['plotId']?.toString();
+        if (pid != null && cyc['id'] != null) {
+          allCycles.add(cyc);
+          cyclesByPlot.putIfAbsent(pid, () => []).add(cyc);
         }
       }
 
-      final plotIdsWithCycles = allCycles.map((c) => c['plotId'].toString()).toSet();
       final Map<String, List<Map<String, dynamic>>> incomesByPlot = {};
-
-      // Fetch plot activities and harvest rounds in parallel.
-      final actResponsesFuture = Future.wait(plotIdsWithCycles.map((pid) async {
-        try {
-          final actRes = await dio.get('/v1/plots/$pid/activities');
-          final incs = (actRes.data is Map && actRes.data['incomes'] is List)
-              ? List<Map<String, dynamic>>.from(actRes.data['incomes'])
-              : <Map<String, dynamic>>[];
-          return MapEntry(pid, incs);
-        } catch (_) {
-          return MapEntry(pid, <Map<String, dynamic>>[]);
+      for (final raw in rawIncomes) {
+        final inc = Map<String, dynamic>.from(raw as Map);
+        final pid = inc['plotId']?.toString();
+        if (pid != null) {
+          incomesByPlot.putIfAbsent(pid, () => []).add(inc);
         }
-      }));
-
-      final roundResponsesFuture = Future.wait(allCycles.map((cyc) async {
-        final cid = cyc['id'].toString();
-        try {
-          final rRes = await dio.get('/v1/crop-cycles/$cid/rounds');
-          return MapEntry(cid, rRes.data is List ? rRes.data as List : const []);
-        } catch (_) {
-          return MapEntry(cid, const []);
-        }
-      }));
-
-      final phase2 = await Future.wait([actResponsesFuture, roundResponsesFuture, settingsFuture]);
-      for (final entry in (phase2[0] as List<MapEntry<String, List<Map<String, dynamic>>>>)) {
-        incomesByPlot[entry.key] = entry.value;
       }
-      final rawRoundsByCycle = <String, List>{
-        for (final entry in (phase2[1] as List<MapEntry<String, List>>)) entry.key: entry.value,
-      };
-      final List<Map<String, dynamic>> settings = phase2[2] as List<Map<String, dynamic>>;
+
+      final Map<String, List<Map<String, dynamic>>> rawRoundsByCycle = {};
+      for (final raw in rawRounds) {
+        final r = Map<String, dynamic>.from(raw as Map);
+        final cid = r['cycleId']?.toString();
+        if (cid != null) {
+          rawRoundsByCycle.putIfAbsent(cid, () => []).add(r);
+        }
+      }
+
+      final List<Map<String, dynamic>> loadedBulkEntries = rawBulkEntries
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
 
       final Map<String, List<_SelectableRound>> roundsByCycle = {};
       final List<_SelectableRound> allRoundsFlat = [];
@@ -745,7 +909,9 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
           _plotOnlyItems = initialPlots;
           _allRounds = allRoundsFlat;
           _settingsItems = settings;
+          _bulkEntries = loadedBulkEntries;
           _loading = false;
+          _loadingEntries = false;
         });
       }
     } catch (_) {
@@ -1033,6 +1199,34 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
       });
       if (!mounted) return;
       final data = res.data as Map<String, dynamic>;
+      if (_pickedReceipt != null) {
+        final firstPlotId = targets.first['plotId']?.toString();
+        final plots = ref.read(plotNotifierProvider).plotsList;
+        String? recFarmId;
+        for (final p in plots) {
+          if (p.id == firstPlotId) {
+            recFarmId = p.farmId;
+            break;
+          }
+        }
+        recFarmId ??= ref.read(farmNotifierProvider).activeFarm?.id;
+        if (recFarmId != null) {
+          await ref.read(documentNotifierProvider.notifier).createDocument(
+                farmId: recFarmId,
+                plotId: firstPlotId,
+                title:
+                    '${_entryType == 'income' ? 'Common Income' : 'Common Expense'}${_selectedCatOrSource.isNotEmpty ? ' — $_selectedCatOrSource' : ''} (₹$amt)',
+                category: _entryType == 'income' ? 'Income Receipts' : 'Payment Receipts',
+                issueDate: _date,
+                fileName: _pickedReceipt!['fileName'] as String?,
+                mimeType: _pickedReceipt!['mimeType'] as String?,
+                fileSizeBytes: _pickedReceipt!['fileSizeBytes'] as int?,
+                fileDataUrl: _pickedReceipt!['fileDataUrl'] as String?,
+                notes: _withBatchRefTag(_notesCtrl.text, data['batchId']?.toString()),
+              );
+        }
+      }
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -1045,6 +1239,7 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
       setState(() {
         _selectedKeys.clear();
         _manualOverrides.clear();
+        _pickedReceipt = null;
         _submitting = false;
       });
       await _loadAll();
@@ -1061,6 +1256,7 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(documentNotifierProvider);
     final loc = AppLocalizations.of(context);
     final amt = double.tryParse(_amountCtrl.text.trim()) ?? 0;
     final targets = _selectedTargets;
@@ -1156,6 +1352,33 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                   controller: _notesCtrl,
                   maxLines: 2,
                   decoration: InputDecoration(labelText: loc.tr('notes')),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.attach_file, size: 16),
+                      label: Text(
+                        _entryType == 'income'
+                            ? 'Attach Income Receipt (PDF / Image)'
+                            : 'Attach Payment Receipt (PDF / Image)',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      onPressed: _pickReceipt,
+                    ),
+                    if (_pickedReceipt != null)
+                      Chip(
+                        label: Text(
+                          '${_pickedReceipt!['fileName']}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        onDeleted: () => setState(() => _pickedReceipt = null),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 16),
                 Row(
@@ -1496,6 +1719,19 @@ class _CommonFinanceScreenState extends ConsumerState<CommonFinanceScreen> {
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              if (_findReceiptForBatch(entry) != null)
+                                IconButton(
+                                  tooltip: 'View Receipt',
+                                  icon: const Icon(
+                                    Icons.receipt_long_outlined,
+                                    size: 19,
+                                    color: Color(0xFF0F766E),
+                                  ),
+                                  onPressed: () => showReceiptPreviewDialog(
+                                    context,
+                                    _findReceiptForBatch(entry)!,
+                                  ),
+                                ),
                               IconButton(
                                 icon: const Icon(Icons.edit_outlined, size: 19),
                                 onPressed: () => _showEditBatchDialog(entry),
